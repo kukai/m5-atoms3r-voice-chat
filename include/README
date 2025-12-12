@@ -1,0 +1,11 @@
+This directory is intended for project header files.
+
+A header file is a file containing C declarations and macro definitions
+to be shared between several project files. Request the preprocessor to use a
+header file by placing one of the following directives in the source file where
+it needs to be used.
+
+#include "header.h"
+
+For more information see:
+https://docs.platformio.org/page/projectconf/section_env_build.html#build-flags
