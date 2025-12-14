@@ -16,10 +16,9 @@
 
 // AquesTalk-ESP32 C API declarations
 extern "C" {
-  int CAqTkPicoF_Init(void* workbuf, int len_workbuf, const char* licencekey);
-  void CAqTkPicoF_End(void);
-  uint8_t* CAqTkPicoF_SyntheDa(const char* text, int speed, int* size);
-  void CAqTkPicoF_FreeWave(uint8_t* wav);
+  uint8_t CAqTkPicoF_Init(uint32_t *buf, uint16_t lenFrame, const char *key);
+  uint8_t CAqTkPicoF_SetKoe(const uint8_t *koe, uint16_t speed, uint16_t lenPause);
+  uint8_t CAqTkPicoF_SyntheFrame(short *wav, uint16_t *pLen);
 }
 
 class AquesTalkTTS {
@@ -27,39 +26,26 @@ public:
   AquesTalkTTS();
   ~AquesTalkTTS();
 
-  // Initialize with Kanji support (embedded dictionary)
+  // Initialize TTS engine (Roman phonetic mode only for Day 1 test)
   // Returns: 0 on success, error code otherwise
   int createK();
 
-  // Synthesize and play Japanese text with Kanji support
-  // text: Japanese text (UTF-8)
+  // Synthesize and play roman phonetic text
+  // text: Roman phonetic symbols (e.g., "ko'nnichiwa")
   // speed: Speaking speed (50-300, default: 100)
   // Returns: 0 on success, error code otherwise
   int playK(const char* text, int speed = 100);
 
-  // Synthesize text to WAV data (without playing)
-  // text: Japanese text (UTF-8)
-  // speed: Speaking speed (50-300, default: 100)
-  // size: Output parameter for WAV data size
-  // Returns: Pointer to WAV data (must be freed with freeWave)
-  uint8_t* synthesize(const char* text, int speed, int* size);
-
-  // Free WAV data allocated by synthesize()
-  void freeWave(uint8_t* wav);
-
-  // Play pre-synthesized WAV data
-  // wav: WAV data pointer
-  // size: WAV data size
-  // Returns: 0 on success, -1 on error
-  int playWav(uint8_t* wav, int size);
 
   // Check if initialized
   bool isInitialized() const { return initialized; }
 
 private:
   bool initialized;
-  static const int WORK_BUFFER_SIZE = 20000;  // AquesTalk work buffer size
-  uint8_t* workBuffer;
+  static const int TTS_WORK_BUFFER_SIZE = 100;    // TTS work buffer size (in 4-byte units)
+  static const int FRAME_LENGTH = 160;            // Samples per frame (160 = 20ms at 8kHz)
+
+  uint32_t* ttsWorkBuffer;  // Work buffer for TTS engine
 };
 
 // Global TTS instance

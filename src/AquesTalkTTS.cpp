@@ -9,15 +9,12 @@
 // Global TTS instance
 AquesTalkTTS TTS;
 
-AquesTalkTTS::AquesTalkTTS() : initialized(false), workBuffer(nullptr) {
+AquesTalkTTS::AquesTalkTTS() : initialized(false), ttsWorkBuffer(nullptr) {
 }
 
 AquesTalkTTS::~AquesTalkTTS() {
-  if (initialized) {
-    CAqTkPicoF_End();
-  }
-  if (workBuffer) {
-    free(workBuffer);
+  if (ttsWorkBuffer) {
+    free(ttsWorkBuffer);
   }
 }
 
@@ -27,84 +24,25 @@ int AquesTalkTTS::createK() {
     return 0;
   }
 
-  // Allocate work buffer
-  workBuffer = (uint8_t*)malloc(WORK_BUFFER_SIZE);
-  if (!workBuffer) {
-    Serial.println("[TTS ERROR] Failed to allocate work buffer");
+  // Allocate work buffer for TTS engine
+  ttsWorkBuffer = (uint32_t*)malloc(TTS_WORK_BUFFER_SIZE * sizeof(uint32_t));
+  if (!ttsWorkBuffer) {
+    Serial.println("[TTS ERROR] Failed to allocate TTS work buffer");
     return -1;
   }
 
-  // Initialize AquesTalk with embedded Kanji dictionary
+  // Initialize TTS engine
   // Pass nullptr for license key (evaluation mode)
-  int iret = CAqTkPicoF_Init(workBuffer, WORK_BUFFER_SIZE, nullptr);
-
-  if (iret != 0) {
-    Serial.printf("[TTS ERROR] CAqTkPicoF_Init() failed: %d\n", iret);
-    free(workBuffer);
-    workBuffer = nullptr;
-    return iret;
+  uint8_t ret = CAqTkPicoF_Init(ttsWorkBuffer, FRAME_LENGTH, nullptr);
+  if (ret != 0) {
+    Serial.printf("[TTS ERROR] CAqTkPicoF_Init() failed: %d\n", ret);
+    free(ttsWorkBuffer);
+    ttsWorkBuffer = nullptr;
+    return ret;
   }
 
   initialized = true;
-  Serial.println("[TTS] Initialized successfully");
-  return 0;
-}
-
-uint8_t* AquesTalkTTS::synthesize(const char* text, int speed, int* size) {
-  if (!initialized) {
-    Serial.println("[TTS ERROR] Not initialized");
-    return nullptr;
-  }
-
-  if (!text || !size) {
-    Serial.println("[TTS ERROR] Invalid parameters");
-    return nullptr;
-  }
-
-  // Synthesize text to WAV data
-  uint8_t* wav = CAqTkPicoF_SyntheDa(text, speed, size);
-
-  if (!wav || *size <= 0) {
-    Serial.println("[TTS ERROR] Synthesis failed");
-    return nullptr;
-  }
-
-  Serial.printf("[TTS] Synthesized %d bytes\n", *size);
-  return wav;
-}
-
-void AquesTalkTTS::freeWave(uint8_t* wav) {
-  if (wav) {
-    CAqTkPicoF_FreeWave(wav);
-  }
-}
-
-int AquesTalkTTS::playWav(uint8_t* wav, int size) {
-  if (!wav || size <= 44) {
-    Serial.println("[TTS ERROR] Invalid WAV data");
-    return -1;
-  }
-
-  // Skip WAV header (44 bytes)
-  uint8_t* pcm = wav + 44;
-  int pcm_size = size - 44;
-
-  // Play PCM data
-  // Format: 16-bit mono, 8000Hz (AquesTalk default)
-  M5.Speaker.playRaw(
-    (const int16_t*)pcm,  // PCM data
-    pcm_size / 2,         // Sample count (bytes to samples)
-    8000,                 // Sample rate
-    false,                // Stereo (false = mono)
-    1,                    // Repeat count
-    0                     // Channel
-  );
-
-  // Wait for playback to complete
-  while (M5.Speaker.isPlaying()) {
-    delay(1);
-  }
-
+  Serial.println("[TTS] Initialized successfully (Roman-only mode)");
   return 0;
 }
 
@@ -119,19 +57,75 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     return -1;
   }
 
-  // Synthesize
-  int size = 0;
-  uint8_t* wav = synthesize(text, speed, &size);
+  // For Day 1 test: Use roman phonetic symbols directly
+  // Example: "konnichiwa" or "ko'nnichiwa"
+  Serial.printf("[TTS] Input text (roman phonetic): %s\n", text);
 
-  if (!wav) {
+  // Set roman text to TTS engine
+  uint8_t setResult = CAqTkPicoF_SetKoe((const uint8_t*)text, speed, 0xffff);
+  if (setResult != 0) {
+    Serial.printf("[TTS ERROR] CAqTkPicoF_SetKoe() failed: %d\n", setResult);
+    return setResult;
+  }
+
+  // Allocate buffer for all audio data (max 5 seconds at 8kHz)
+  const int maxSamples = 8000 * 5;
+  int16_t* audioBuffer = (int16_t*)malloc(maxSamples * sizeof(int16_t));
+  if (!audioBuffer) {
+    Serial.println("[TTS ERROR] Failed to allocate audio buffer");
     return -1;
   }
 
-  // Play
-  int result = playWav(wav, size);
+  int totalSamples = 0;
+  short frameBuffer[FRAME_LENGTH];
 
-  // Free WAV data
-  freeWave(wav);
+  // Synthesize all frames
+  Serial.println("[TTS] Synthesizing frames...");
+  while (true) {
+    uint16_t frameLen = 0;
+    uint8_t synthResult = CAqTkPicoF_SyntheFrame(frameBuffer, &frameLen);
 
-  return result;
+    if (synthResult == 1) {
+      // EOD (End of Data)
+      Serial.printf("[TTS] Synthesis complete: %d samples (%d ms)\n",
+                    totalSamples, totalSamples * 1000 / 8000);
+      break;
+    } else if (synthResult != 0) {
+      Serial.printf("[TTS ERROR] CAqTkPicoF_SyntheFrame() failed: %d\n", synthResult);
+      free(audioBuffer);
+      return synthResult;
+    }
+
+    // Copy frame to audio buffer
+    if (frameLen > 0 && totalSamples + frameLen <= maxSamples) {
+      memcpy(&audioBuffer[totalSamples], frameBuffer, frameLen * sizeof(int16_t));
+      totalSamples += frameLen;
+    }
+  }
+
+  if (totalSamples == 0) {
+    Serial.println("[TTS ERROR] No audio data synthesized");
+    free(audioBuffer);
+    return -1;
+  }
+
+  // Play all audio at once
+  Serial.println("[TTS] Playing audio...");
+  M5.Speaker.playRaw(
+    audioBuffer,
+    totalSamples,
+    8000,   // 8kHz sample rate
+    false,  // Mono
+    1,      // No repeat
+    0       // Channel 0
+  );
+
+  // Wait for playback to complete
+  while (M5.Speaker.isPlaying()) {
+    delay(10);
+  }
+
+  free(audioBuffer);
+  Serial.println("[TTS] Playback complete");
+  return 0;
 }

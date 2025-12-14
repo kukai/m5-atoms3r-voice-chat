@@ -2,19 +2,6 @@
  * M5 AtomS3R Shopping List Voice Agent - Day 1 TTS Test
  *
  * Purpose: Verify AquesTalk-ESP32 TTS functionality before full implementation
- *
- * Test Steps:
- * 1. M5Speaker basic test (440Hz beep)
- * 2. AquesTalk-ESP32 initialization
- * 3. Text-to-speech synthesis
- * 4. Audio playback
- *
- * Hardware: M5Stack AtomS3R + ATOMIC Echo Base
- *
- * Success Criteria:
- * - Beep sound clear and audible
- * - "こんにちは" synthesized and played successfully
- * - Stable operation (3 consecutive successful runs)
  */
 
 #include <M5Unified.h>
@@ -29,7 +16,6 @@ enum TestState {
   TEST_BEEP,
   TEST_TTS_INIT,
   TEST_TTS_SYNTHESIS,
-  TEST_TTS_PLAYBACK,
   TEST_COMPLETE,
   TEST_ERROR
 };
@@ -38,22 +24,33 @@ TestState currentState = TEST_INIT;
 int testCount = 0;
 const int MAX_TEST_RUNS = 3;
 
+// Forward declarations
+void handleButtonPress();
+void runBeepTest();
+void runTTSInitTest();
+void runTTSSynthesisTest();
+
 void setup() {
+  // M5Stack起動前に設定
+  auto cfg = M5.config();
+
+  // IMPORTANT: Enable ATOMIC Echo Base
+  cfg.external_speaker.atomic_echo = true;
+
+  // M5オブジェクトの初期化
+  M5.begin(cfg);
+
+  // シリアル通信を初期化
   Serial.begin(115200);
-  delay(1000);
+  delay(100);
 
   Serial.println("=== M5 AtomS3R Shopping List - TTS Test ===");
   Serial.println("Day 1: AquesTalk-ESP32 Verification");
   Serial.println();
 
-  // Initialize M5Unified
-  auto cfg = M5.config();
-  M5.begin(cfg);
-
   Serial.println("[INIT] M5Unified initialized");
 
-  // Initialize Speaker
-  M5.Speaker.begin();
+  // Speaker is initialized by M5.begin(), just set volume
   M5.Speaker.setVolume(128);
   Serial.println("[INIT] M5.Speaker initialized (volume: 128)");
 
@@ -120,9 +117,7 @@ void runBeepTest() {
 
   unsigned long start = millis();
   M5.Speaker.tone(440, 1000);
-  while (M5.Speaker.isPlaying()) {
-    delay(10);
-  }
+  delay(1100);  // Wait for tone to finish
   unsigned long duration = millis() - start;
 
   Serial.printf("[RESULT] Beep completed in %lums\n", duration);
@@ -147,15 +142,11 @@ void runBeepTest() {
 void runTTSInitTest() {
   Serial.println("[TEST] Initializing AquesTalk-ESP32...");
 
-  // Initialize AquesTalk with Kanji support
+  // Initialize AquesTalk
   int iret = TTS.createK();
 
   if (iret != 0) {
     Serial.printf("[ERROR] TTS.createK() failed with code: %d\n", iret);
-    if (iret == 501) {
-      Serial.println("[ERROR] Reason: SD card not found");
-      Serial.println("[INFO] Note: This version expects embedded dictionary");
-    }
 
     if (M5.Display.width() > 0) {
       M5.Display.clear();
@@ -182,7 +173,7 @@ void runTTSInitTest() {
 
 void runTTSSynthesisTest() {
   Serial.println("[TEST] Synthesizing speech...");
-  Serial.println("[TEXT] こんにちは");
+  Serial.println("[TEXT] ko'nnichiwa (こんにちは)");
 
   if (M5.Display.width() > 0) {
     M5.Display.clear();
@@ -191,9 +182,10 @@ void runTTSSynthesisTest() {
 
   unsigned long start = micros();
 
-  // Synthesize and play Japanese text
+  // Synthesize and play roman phonetic text
   // Speed: 100 (normal speed)
-  int result = TTS.playK("こんにちは", 100);
+  // Note: Using AquesTalk roman phonetic symbols
+  int result = TTS.playK("ko'nnichiwa", 100);
 
   unsigned long duration = micros() - start;
 
