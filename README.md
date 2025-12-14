@@ -52,10 +52,39 @@ M5Stack AtomS3R + ATOMIC Echo Baseを使った買い物リスト音声エージ�
 ### AquesTalk-ESP32ライブラリ
 このプロジェクトは商用ライブラリ「AquesTalk ESP32」を使用します：
 
-1. [AQUEST公式サイト](https://www.a-quest.com/products/aquestalk_esp32.html)からSDKをダウンロード
-2. ダウンロードしたファイルを`lib/aquestalk-esp32_s/`に配置
+#### ライブラリのダウンロード
+1. [AQUEST公式サイト](https://www.a-quest.com/products/aquestalk_esp32.html)にアクセス
+2. ESP32-S3用のSDKをダウンロード（評価版または商用版）
+3. ZIPファイルを解凍
 
-**注意**: 評価版では「ナ行、マ行」→「ヌ」の制限があります。商用利用にはライセンス購入が必要です。
+#### ライブラリの配置
+解凍したファイルから以下のファイルを配置：
+
+```bash
+lib/aquestalk-esp32_s/
+└── src/
+    └── esp32/
+        ├── libaquestalk_s.a    # ESP32-S3用静的ライブラリ
+        └── aquestalk.h          # ヘッダーファイル
+```
+
+**重要**: ESP32-S3用のライブラリ（`libaquestalk_s.a`）を使用してください。ESP32オリジナル用ではAtomS3Rで動作しません。
+
+詳細な手順は `lib/aquestalk-esp32_s/README.md` を参照してください。
+
+#### ライブラリの確認
+```bash
+# プロジェクトルートから実行
+ls -la lib/aquestalk-esp32_s/src/esp32/
+```
+
+以下のファイルが表示されればOK：
+- `libaquestalk_s.a`
+- `aquestalk.h`
+
+**注意**:
+- 評価版では「ナ行、マ行」→「ヌ」の制限があります
+- 個人利用は無料、商用利用にはライセンス購入が必要です
 
 ## ビルドと実行
 
