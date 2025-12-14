@@ -1,21 +1,51 @@
 /*
  * AquesTalkTTS.cpp
  *
- * Implementation of AquesTalk-ESP32 wrapper class
+ * Implementation of AquesTalk-ESP32 wrapper class with Kanji support
  */
 
 #include "AquesTalkTTS.h"
+#include <string.h>  // for memcpy
+
+// Include dictionary data
+#include "../lib/aquestalk-esp32_s/src/aqdic_m_l.h"
+
+// Dictionary access functions for AqKanji2Roman
+// These must be C linkage for the AquesTalk library to find them
+// Note: Memory-mapped access to embedded dictionary data
+extern "C" size_t aqdic_open() {
+  Serial.println("[DICT] aqdic_open() called");
+  Serial.printf("[DICT] Dictionary address: 0x%08x, size: %d bytes\n",
+                (size_t)aqdic_m_bin, sizeof(aqdic_m_bin));
+  // Return the dictionary base address (4-byte aligned)
+  return (size_t)aqdic_m_bin;
+}
+
+extern "C" void aqdic_close() {
+  Serial.println("[DICT] aqdic_close() called");
+  // Nothing to do (dictionary is in ROM)
+}
+
+extern "C" size_t aqdic_read(size_t pos, size_t size, void *buf) {
+  // pos: memory address (not offset!)
+  // size: bytes to read
+  // buf: destination buffer
+  memcpy(buf, (const void *)pos, size);
+  return size;
+}
 
 // Global TTS instance
 AquesTalkTTS TTS;
 
-AquesTalkTTS::AquesTalkTTS() : initialized(false), ttsWorkBuffer(nullptr) {
+AquesTalkTTS::AquesTalkTTS()
+  : initialized(false)
+  , kanjiInitialized(false)
+  , ttsWorkBuffer(nullptr)
+  , k2rWorkBuffer(nullptr) {
 }
 
 AquesTalkTTS::~AquesTalkTTS() {
-  if (ttsWorkBuffer) {
-    free(ttsWorkBuffer);
-  }
+  releaseK();
 }
 
 int AquesTalkTTS::createK() {
@@ -42,8 +72,51 @@ int AquesTalkTTS::createK() {
   }
 
   initialized = true;
-  Serial.println("[TTS] Initialized successfully (Roman-only mode)");
+  Serial.println("[TTS] TTS engine initialized");
+
+  // Allocate work buffer for Kanji2Roman engine
+  k2rWorkBuffer = (uint8_t*)malloc(K2R_WORK_BUFFER_SIZE);
+  if (!k2rWorkBuffer) {
+    Serial.println("[TTS WARNING] Failed to allocate K2R work buffer - Kanji support disabled");
+    Serial.println("[TTS] Initialized in Roman-only mode");
+    return 0;  // Continue without Kanji support
+  }
+
+  // Initialize Kanji2Roman engine
+  int k2rRet = CAqK2R_Create(k2rWorkBuffer, K2R_WORK_BUFFER_SIZE);
+  if (k2rRet != 0) {
+    Serial.printf("[TTS WARNING] CAqK2R_Create() failed: %d - Kanji support disabled\n", k2rRet);
+    free(k2rWorkBuffer);
+    k2rWorkBuffer = nullptr;
+    Serial.println("[TTS] Initialized in Roman-only mode");
+    return 0;  // Continue without Kanji support
+  }
+
+  kanjiInitialized = true;
+  Serial.println("[TTS] Kanji2Roman engine initialized");
+  Serial.println("[TTS] Initialized with full Kanji support");
+
   return 0;
+}
+
+void AquesTalkTTS::releaseK() {
+  if (kanjiInitialized) {
+    CAqK2R_Release();
+    kanjiInitialized = false;
+  }
+
+  if (k2rWorkBuffer) {
+    free(k2rWorkBuffer);
+    k2rWorkBuffer = nullptr;
+  }
+
+  if (ttsWorkBuffer) {
+    free(ttsWorkBuffer);
+    ttsWorkBuffer = nullptr;
+  }
+
+  initialized = false;
+  Serial.println("[TTS] Released");
 }
 
 int AquesTalkTTS::playK(const char* text, int speed) {
@@ -57,12 +130,27 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     return -1;
   }
 
-  // For Day 1 test: Use roman phonetic symbols directly
-  // Example: "konnichiwa" or "ko'nnichiwa"
-  Serial.printf("[TTS] Input text (roman phonetic): %s\n", text);
+  Serial.printf("[TTS] Input text: %s\n", text);
 
-  // Set roman text to TTS engine
-  uint8_t setResult = CAqTkPicoF_SetKoe((const uint8_t*)text, speed, 0xffff);
+  char romanBuffer[512];
+  const char* koeText = text;
+
+  // Try Kanji conversion if available
+  if (kanjiInitialized) {
+    int convRet = CAqK2R_Convert(text, romanBuffer, sizeof(romanBuffer));
+    if (convRet == 0) {
+      koeText = romanBuffer;
+      Serial.printf("[TTS] Converted to roman: %s\n", romanBuffer);
+    } else {
+      Serial.printf("[TTS WARNING] Kanji conversion failed: %d - using input as-is\n", convRet);
+      // Fall back to using input text directly (might be roman phonetic already)
+    }
+  } else {
+    Serial.println("[TTS] Using input as roman phonetic (Kanji support not available)");
+  }
+
+  // Set text to TTS engine
+  uint8_t setResult = CAqTkPicoF_SetKoe((const uint8_t*)koeText, speed, 0xffff);
   if (setResult != 0) {
     Serial.printf("[TTS ERROR] CAqTkPicoF_SetKoe() failed: %d\n", setResult);
     return setResult;

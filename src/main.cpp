@@ -51,8 +51,8 @@ void setup() {
   Serial.println("[INIT] M5Unified initialized");
 
   // Speaker is initialized by M5.begin(), just set volume
-  M5.Speaker.setVolume(128);
-  Serial.println("[INIT] M5.Speaker initialized (volume: 128)");
+  M5.Speaker.setVolume(30);
+  Serial.println("[INIT] M5.Speaker initialized (volume: 30)");
 
   // Display initialization
   if (M5.Display.width() > 0) {
@@ -173,7 +173,17 @@ void runTTSInitTest() {
 
 void runTTSSynthesisTest() {
   Serial.println("[TEST] Synthesizing speech...");
-  Serial.println("[TEXT] ko'nnichiwa (こんにちは)");
+
+  // Test with Kanji/Hiragana text
+  const char* testTexts[] = {
+    "こんにちは",
+    "買い物リスト",
+    "牛乳を追加しました"
+  };
+  int currentTestIdx = testCount % 3;
+  const char* testText = testTexts[currentTestIdx];
+
+  Serial.printf("[TEXT] %s\n", testText);
 
   if (M5.Display.width() > 0) {
     M5.Display.clear();
@@ -182,10 +192,9 @@ void runTTSSynthesisTest() {
 
   unsigned long start = micros();
 
-  // Synthesize and play roman phonetic text
+  // Synthesize and play (automatic Kanji conversion if available)
   // Speed: 100 (normal speed)
-  // Note: Using AquesTalk roman phonetic symbols
-  int result = TTS.playK("ko'nnichiwa", 100);
+  int result = TTS.playK(testText, 100);
 
   unsigned long duration = micros() - start;
 

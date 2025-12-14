@@ -8,10 +8,13 @@ Shopping list voice agent for M5Stack AtomS3R with ATOMIC Echo Base. Currently i
 
 ## Current Development Phase
 
-**Day 1: AquesTalk-ESP32 TTS Verification - ✅ COMPLETED**
-- Status: Successfully verified AquesTalk-ESP32 on AtomS3R
+**Day 1: AquesTalk-ESP32 TTS Verification - ✅ COMPLETED (with Kanji Support)**
+- Status: Successfully verified AquesTalk-ESP32 on AtomS3R with full Japanese text support
 - Test results: 3/3 successful runs (100% success rate)
 - Audio quality: Practical level, clearly audible
+- Features implemented:
+  - ✅ Roman phonetic mode (initial goal)
+  - ✅ **Kanji/Hiragana direct input** (bonus achievement)
 - Next phase: Week 1 device-side implementation (WiFi, recording, HTTP communication)
 
 ## Development Commands
@@ -184,9 +187,11 @@ int result = TTS.playK("ko'nnichiwa", 100);  // Roman phonetic symbols
 
 ### Key Findings
 1. **Frame-based API**: AquesTalk uses `CAqTkPicoF_SyntheFrame()`, not all-at-once synthesis
-2. **Work buffer**: Requires 100 uint32_t units, frame length 160 samples
-3. **Roman phonetics**: "ko'nnichiwa" instead of "こんにちは"
-4. **Kanji limitation**: Dictionary file (aqdic_m.bin) needed for direct Kanji input
+2. **Work buffer**: Requires 100 uint32_t units for TTS, 20KB for Kanji2Roman
+3. **Kanji support**: ✅ Successfully implemented with embedded dictionary (1.97MB)
+4. **Dictionary access**: Memory-mapped approach (not file I/O)
+   - `aqdic_open()` returns dictionary base address (size_t)
+   - `aqdic_read(pos, size, buf)` where pos = actual memory address
 5. **Sample rate**: 8kHz for AquesTalk output
 
 ## AquesTalk Wrapper Implementation
@@ -196,9 +201,14 @@ int result = TTS.playK("ko'nnichiwa", 100);  // Roman phonetic symbols
 A wrapper class to simplify AquesTalk-ESP32 frame-based API usage:
 
 **Key Methods:**
-- `int createK()`: Initialize TTS engine
-- `int playK(const char* koe, int speed)`: Synthesize and play Roman phonetic text
+- `int createK()`: Initialize TTS engine with Kanji2Roman support
+- `int playK(const char* text, int speed)`: Synthesize and play text (auto-converts Kanji/Hiragana to phonetics)
 - `void releaseK()`: Clean up TTS engine
+
+**Kanji Dictionary Integration:**
+- Dictionary data: `lib/aquestalk-esp32_s/src/aqdic_m_l.h` (1,969,776 bytes)
+- Memory-mapped access functions in [AquesTalkTTS.cpp:16-35](src/AquesTalkTTS.cpp#L16-L35)
+- Critical implementation detail: `aqdic_read(pos, ...)` where `pos` is a memory address, not an offset
 
 **Implementation Details:**
 ```cpp
@@ -223,7 +233,13 @@ M5.Speaker.playRaw(audioBuffer, totalSamples, 8000, false, 1, 0);
 **Usage Example:**
 ```cpp
 TTS.createK();
-TTS.playK("ko'nnichiwa", 100);  // Speed 100 = normal
+
+// Both Roman phonetics and Japanese text work!
+TTS.playK("ko'nnichiwa", 100);        // Roman phonetic symbols
+TTS.playK("こんにちは", 100);           // Hiragana (auto-converted)
+TTS.playK("買い物リスト", 100);         // Kanji/Hiragana mix (auto-converted)
+TTS.playK("牛乳を追加しました", 100);    // Full Japanese sentence
+
 TTS.releaseK();
 ```
 
@@ -253,6 +269,12 @@ See `PROJECT_SPEC.md` and `TODO.md` for complete roadmap.
    - Check build flags include `-L$PROJECT_DIR/lib/aquestalk-esp32_s/src/esp32s3/`
 5. **Memory errors**: Enable PSRAM with `-DBOARD_HAS_PSRAM` flag
 6. **No serial output**: Add USB CDC flags (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`)
+7. **Kanji conversion fails** (CAqK2R_Create error 200 or crash):
+   - ✅ **SOLVED**: Dictionary access functions must use `size_t` return type
+   - `aqdic_open()` must return dictionary base address, not a handle number
+   - `aqdic_read(size_t pos, ...)` where `pos` is memory address, not offset
+   - Incorrect implementation causes Guru Meditation Error (StoreProhibited)
+   - See [AquesTalkTTS.cpp:16-35](src/AquesTalkTTS.cpp#L16-L35) for correct implementation
 
 ### Serial Output
 Monitor serial for debug messages:
