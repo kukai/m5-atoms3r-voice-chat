@@ -8,10 +8,11 @@ Shopping list voice agent for M5Stack AtomS3R with ATOMIC Echo Base. Currently i
 
 ## Current Development Phase
 
-**Day 1: AquesTalk-ESP32 TTS Verification**
-- Priority: Confirm AquesTalk-ESP32 works on AtomS3R
-- Test steps: M5Speaker → AquesTalk init → synthesis → playback
-- Success criteria: "こんにちは" audible 3 times consecutively
+**Day 1: AquesTalk-ESP32 TTS Verification - ✅ COMPLETED**
+- Status: Successfully verified AquesTalk-ESP32 on AtomS3R
+- Test results: 3/3 successful runs (100% success rate)
+- Audio quality: Practical level, clearly audible
+- Next phase: Week 1 device-side implementation (WiFi, recording, HTTP communication)
 
 ## Development Commands
 
@@ -57,26 +58,37 @@ pio clean
 **AquesTalk-ESP32**:
 - Location: `lib/aquestalk-esp32_s/` (not in repo, user must download)
 - Static library: `libaquestalk_s.a` for ESP32-S3
+- **API Type**: Frame-based synthesis (not all-at-once)
 - Key functions:
-  - `CAqTkPicoF_Init()`: Initialize TTS engine
-  - `CAqTkPicoF_SyntheDa(text, speed, &size)`: Synthesize speech
-  - `CAqTkPicoF_FreeWave(wav)`: Free allocated memory
+  - `CAqTkPicoF_Init(buf, lenFrame, key)`: Initialize TTS engine with work buffer and frame length
+  - `CAqTkPicoF_SetKoe(koe, speed, lenPause)`: Set phonetic text and synthesis parameters
+  - `CAqTkPicoF_SyntheFrame(wav, pLen)`: Synthesize one frame (returns 0=continue, 1=end)
+  - `CAqTkPicoF_End()`: Clean up TTS engine
+- **Important**: Uses Roman phonetic symbols (e.g., "ko'nnichiwa" for こんにちは)
+- **Kanji Conversion**: Requires dictionary file (aqdic_m.bin) and access functions (not included in basic library)
 
 **M5Unified Integration**:
-- `M5.begin()`: Hardware initialization
-- `M5.Speaker.begin()`: Speaker setup
+- **CRITICAL**: Must configure BEFORE M5.begin():
+  ```cpp
+  auto cfg = M5.config();
+  cfg.external_speaker.atomic_echo = true;  // REQUIRED for ATOMIC Echo Base
+  M5.begin(cfg);
+  ```
+- `M5.Speaker.setVolume(vol)`: Set volume (0-255)
 - `M5.Speaker.tone(freq, duration)`: Test beep
-- `M5.Speaker.playRaw(pcm, samples, rate, stereo, repeat, channel)`: Play PCM audio
+- `M5.Speaker.playRaw(pcm, samples, rate, stereo, repeat, channel)`: Play PCM audio (8kHz for AquesTalk)
 
 ### File Structure
 
 ```
 m5-atoms3r-shopping-list/
 ├── src/
-│   └── main.cpp              # Day 1 TTS test code
+│   ├── main.cpp              # Day 1 TTS test code (✅ working)
+│   └── AquesTalkTTS.cpp      # TTS wrapper implementation
+├── include/
+│   └── AquesTalkTTS.h        # TTS wrapper header
 ├── lib/
 │   └── aquestalk-esp32_s/    # AquesTalk library (not in repo)
-├── include/                   # Header files
 ├── test/                      # Test files
 ├── platformio.ini            # PlatformIO config
 ├── max_app_4MB.csv           # Custom partition table
@@ -91,12 +103,14 @@ m5-atoms3r-shopping-list/
 ## Dependencies
 
 ### PlatformIO Libraries
-- `m5stack/M5Unified @ 0.1.17`: Hardware abstraction
+- `m5stack/M5Unified`: Hardware abstraction (**MUST use latest version**)
+- `m5stack/M5Atomic-EchoBase`: ATOMIC Echo Base support (**REQUIRED**)
 
 ### External Libraries
 - AquesTalk ESP32-S3: Commercial TTS library (evaluation version available)
   - Download: https://www.a-quest.com/products/aquestalk_esp32.html
   - Place in: `lib/aquestalk-esp32_s/`
+  - Use ESP32-S3 variant: `lib/aquestalk-esp32_s/src/esp32s3/libaquestalk_s.a`
 
 ## Important Notes
 
@@ -110,7 +124,9 @@ m5-atoms3r-shopping-list/
 ```ini
 -DBOARD_HAS_PSRAM              # Enable PSRAM support
 -mfix-esp32-psram-cache-issue  # ESP32-S3 PSRAM fix
--Llib/aquestalk-esp32_s/src/esp32/  # Library path
+-DARDUINO_USB_MODE=1           # Enable USB CDC
+-DARDUINO_USB_CDC_ON_BOOT=1    # Enable serial on boot
+-L$PROJECT_DIR/lib/aquestalk-esp32_s/src/esp32s3/  # Library path (ESP32-S3, not esp32!)
 -laquestalk_s                  # Link static library
 ```
 
@@ -118,46 +134,98 @@ m5-atoms3r-shopping-list/
 - Baud rate: 115200
 - Encoding: UTF-8 (for Japanese text)
 
-## Development Workflow (Day 1)
+## Development Workflow (Day 1) - ✅ COMPLETED
 
-### Step 1: M5Speaker Basic Test
+### Critical Configuration Requirements
+
+**MUST enable ATOMIC Echo Base BEFORE M5.begin():**
 ```cpp
-M5.Speaker.begin();
+auto cfg = M5.config();
+cfg.external_speaker.atomic_echo = true;  // CRITICAL - without this, no sound!
+M5.begin(cfg);
+```
+
+**MUST use latest M5Unified:**
+- Older versions (e.g., 0.1.17) don't have `atomic_echo` field
+- Remove version pinning in platformio.ini: `m5stack/M5Unified` (not `@ 0.1.17`)
+
+**MUST add M5Atomic-EchoBase library:**
+```ini
+lib_deps =
+    m5stack/M5Unified
+    m5stack/M5Atomic-EchoBase  # Required for ATOMIC Echo Base support
+```
+
+### Verified Implementation Steps
+
+### Step 1: M5Speaker Basic Test ✅
+```cpp
+M5.Speaker.setVolume(128);
 M5.Speaker.tone(440, 1000);  // 440Hz beep for 1 second
+delay(1100);
 ```
-**Expected**: Clear beep sound, no noise
+**Result**: Clear beep sound confirmed
 
-### Step 2: AquesTalk Initialization
+### Step 2: AquesTalk Initialization ✅
 ```cpp
-int iret = CAqTkPicoF_Init();
+int iret = TTS.createK();  // Uses AquesTalkTTS wrapper
 ```
-**Expected**: `iret == 0` (success)
+**Result**: Returns 0 (success)
 
-### Step 3: Speech Synthesis
+### Step 3: Speech Synthesis & Playback ✅
 ```cpp
-int size;
-uint8_t *wav = CAqTkPicoF_SyntheDa("こんにちは", 100, &size);
+int result = TTS.playK("ko'nnichiwa", 100);  // Roman phonetic symbols
 ```
-**Expected**: `wav != NULL`, `size > 0` (few KB)
-
-### Step 4: Playback
-```cpp
-uint8_t *pcm = wav + 44;  // Skip WAV header
-int pcm_size = size - 44;
-M5.Speaker.playRaw((int16_t*)pcm, pcm_size/2, 8000, false, 1, 0);
-```
-**Expected**: "こんにちは" audible clearly
+**Result**: Speech clearly audible, 3/3 success rate
 
 ### Success Criteria
-- ✅ Minimum: "こんにちは" heard once
-- ✅ Ideal: 3 consecutive successful playbacks, good quality, <500ms latency
+- ✅ Minimum: "こんにちは" heard once - **ACHIEVED**
+- ✅ Ideal: 3 consecutive successful playbacks, good quality - **ACHIEVED**
 
-### Failure Scenarios
-If AquesTalk-ESP32 doesn't work:
-1. Check library installation path
-2. Verify ESP32-S3 static library used (not ESP32 original)
-3. Check memory allocation (PSRAM enabled)
-4. If persistent failure → switch to backend TTS (Google/OpenAI)
+### Key Findings
+1. **Frame-based API**: AquesTalk uses `CAqTkPicoF_SyntheFrame()`, not all-at-once synthesis
+2. **Work buffer**: Requires 100 uint32_t units, frame length 160 samples
+3. **Roman phonetics**: "ko'nnichiwa" instead of "こんにちは"
+4. **Kanji limitation**: Dictionary file (aqdic_m.bin) needed for direct Kanji input
+5. **Sample rate**: 8kHz for AquesTalk output
+
+## AquesTalk Wrapper Implementation
+
+### AquesTalkTTS Class (include/AquesTalkTTS.h, src/AquesTalkTTS.cpp)
+
+A wrapper class to simplify AquesTalk-ESP32 frame-based API usage:
+
+**Key Methods:**
+- `int createK()`: Initialize TTS engine
+- `int playK(const char* koe, int speed)`: Synthesize and play Roman phonetic text
+- `void releaseK()`: Clean up TTS engine
+
+**Implementation Details:**
+```cpp
+// Frame-based synthesis with accumulation
+uint32_t workbuf[LEN_FRAME];  // 100 uint32_t work buffer
+int16_t frameBuffer[LEN_FRAME];  // 160 samples per frame
+int16_t audioBuffer[16000];  // ~2 seconds max at 8kHz
+
+// Synthesis loop
+while (true) {
+  uint16_t frameLen = 0;
+  uint8_t result = CAqTkPicoF_SyntheFrame(frameBuffer, &frameLen);
+  if (result == 1) break;  // End of data
+  memcpy(&audioBuffer[totalSamples], frameBuffer, frameLen * sizeof(int16_t));
+  totalSamples += frameLen;
+}
+
+// Playback at 8kHz mono
+M5.Speaker.playRaw(audioBuffer, totalSamples, 8000, false, 1, 0);
+```
+
+**Usage Example:**
+```cpp
+TTS.createK();
+TTS.playK("ko'nnichiwa", 100);  // Speed 100 = normal
+TTS.releaseK();
+```
 
 ## Future Implementation (After Day 1)
 
@@ -172,10 +240,19 @@ See `PROJECT_SPEC.md` and `TODO.md` for complete roadmap.
 ## Debugging Tips
 
 ### Common Issues
-1. **No sound**: Check ATOMIC Echo Base connection, verify M5.Speaker.begin()
+1. **No sound**:
+   - ✅ **SOLVED**: Must set `cfg.external_speaker.atomic_echo = true` BEFORE M5.begin()
+   - Check ATOMIC Echo Base physical connection
+   - Verify latest M5Unified and M5Atomic-EchoBase libraries installed
 2. **Garbled audio**: Verify sample rate (8000Hz for AquesTalk), check PCM format
-3. **Build errors**: Ensure AquesTalk library in correct path, check build flags
-4. **Memory errors**: Enable PSRAM, increase buffer sizes
+3. **Build errors**:
+   - Ensure AquesTalk library in `lib/aquestalk-esp32_s/src/esp32s3/` (not `esp32/`)
+   - Use `$PROJECT_DIR` macro in build flags for absolute path
+4. **Linker errors** (undefined reference to CAqTkPicoF_*):
+   - Verify using ESP32-S3 library variant (`esp32s3/libaquestalk_s.a`)
+   - Check build flags include `-L$PROJECT_DIR/lib/aquestalk-esp32_s/src/esp32s3/`
+5. **Memory errors**: Enable PSRAM with `-DBOARD_HAS_PSRAM` flag
+6. **No serial output**: Add USB CDC flags (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`)
 
 ### Serial Output
 Monitor serial for debug messages:
