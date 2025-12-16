@@ -1,0 +1,32 @@
+/*
+ * config.h.example
+ *
+ * Configuration template for shopping list voice agent
+ * Copy this file to config.h and fill in your credentials
+ *
+ * IMPORTANT: config.h is in .gitignore and should NOT be committed
+ */
+
+#ifndef CONFIG_H
+#define CONFIG_H
+
+// WiFi credentials
+#define WIFI_SSID "your_wifi_ssid"
+#define WIFI_PASSWORD "your_wifi_password"
+
+// Backend API endpoint
+// Example: "http://192.168.1.100:8000/api/voice"
+#define API_ENDPOINT "http://your_backend_ip:8000/api/voice"
+
+// User ID (for multi-user support)
+#define USER_ID "user_12345"
+
+// Audio recording settings
+#define RECORDING_SAMPLE_RATE 16000  // Hz
+#define MAX_RECORDING_DURATION 5     // seconds
+
+// TTS settings
+#define TTS_SPEED 100                // Speaking speed (50-300)
+#define SPEAKER_VOLUME 30            // Speaker volume (0-255)
+
+#endif // CONFIG_H

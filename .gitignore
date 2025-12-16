@@ -5,3 +5,4 @@
 .vscode/ipch
 lib/aquestalk-esp32_s/
 .claude/
+include/config.h
