@@ -47,18 +47,12 @@ bool AudioRecorder::begin(uint32_t sampleRate, uint8_t maxDurationSec) {
   // Reserve buffer space to avoid reallocation during recording
   audioBuffer.reserve(maxSamples);
 
-  // M5.Mic should already be initialized by M5.begin()
-  // Just configure the sample rate
-  if (!M5.Mic.isEnabled()) {
-    Serial.println("[RECORDER] M5.Mic not enabled, initializing...");
-    M5.Mic.begin();
-  }
-
-  // Set sample rate (M5Unified will handle the I2S configuration)
-  M5.Mic.setSampleRate(sampleRate);
+  // Note: Speaker/Mic switching is done in startRecording()/stopRecording()
+  // to allow speaker use (beeps, TTS) before recording
 
   initialized = true;
   Serial.println("[RECORDER] ✓ Initialization complete");
+  Serial.println("[RECORDER] Note: Speaker will be disabled when recording starts");
 
   return true;
 }
@@ -73,6 +67,19 @@ bool AudioRecorder::startRecording() {
     Serial.println("[RECORDER] WARNING: Already recording");
     return false;
   }
+
+  // IMPORTANT: Switch from speaker to microphone
+  Serial.println("[RECORDER] Switching from speaker to microphone...");
+  M5.Speaker.end();
+
+  if (!M5.Mic.isEnabled()) {
+    if (!M5.Mic.begin()) {
+      Serial.println("[RECORDER] ERROR: M5.Mic.begin() failed");
+      return false;
+    }
+  }
+
+  M5.Mic.setSampleRate(sampleRate);
 
   // Clear previous recording
   audioBuffer.clear();
@@ -97,6 +104,11 @@ bool AudioRecorder::stopRecording() {
   Serial.printf("[RECORDER] Samples: %d\n", audioBuffer.size());
   Serial.printf("[RECORDER] Data size: %d bytes\n", getPCMDataSize());
 
+  // IMPORTANT: Re-enable speaker after microphone use
+  Serial.println("[RECORDER] Re-enabling speaker...");
+  M5.Mic.end();
+  M5.Speaker.begin();
+
   return true;
 }
 
@@ -120,16 +132,15 @@ bool AudioRecorder::record() {
   }
 
   // Record samples from microphone
-  // M5.Mic.record() returns the number of samples actually read
-  static const size_t CHUNK_SIZE = 128;  // Read 128 samples at a time
+  // IMPORTANT: CHUNK_SIZE should be 256 for optimal performance
+  static const size_t CHUNK_SIZE = 256;
   int16_t samples[CHUNK_SIZE];
 
   if (M5.Mic.isEnabled()) {
-    size_t samplesRead = M5.Mic.record(samples, CHUNK_SIZE, 0);  // 0 = use default I2S config
-
-    if (samplesRead > 0) {
+    // IMPORTANT: Third argument must be sample rate, not 0!
+    if (M5.Mic.record(samples, CHUNK_SIZE, sampleRate)) {
       // Add samples to buffer (make sure not to exceed max)
-      size_t samplesToAdd = min(samplesRead, maxSamples - audioBuffer.size());
+      size_t samplesToAdd = min(CHUNK_SIZE, maxSamples - audioBuffer.size());
 
       for (size_t i = 0; i < samplesToAdd; i++) {
         audioBuffer.push_back(samples[i]);

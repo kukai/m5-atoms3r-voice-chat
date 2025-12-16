@@ -128,17 +128,7 @@ void handleStateInit() {
   }
   Serial.println("[INIT] ✓ TTS initialized");
 
-  // Initialize Audio Recorder
-  Serial.println("[INIT] Initializing audio recorder...");
-  if (!Recorder.begin(RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
-    Serial.println("[INIT] ERROR: Audio recorder initialization failed");
-    errorMessage = "録音機能初期化失敗";
-    currentState = STATE_ERROR;
-    return;
-  }
-  Serial.println("[INIT] ✓ Audio recorder initialized");
-
-  // Connect to WiFi
+  // Connect to WiFi (do this before audio setup)
   Serial.println("[INIT] Connecting to WiFi...");
   displayMessage("WiFi", "Connecting...");
 
@@ -155,19 +145,32 @@ void handleStateInit() {
   APIClient.setUserID(USER_ID);
   Serial.println("[INIT] ✓ API client configured");
 
-  // Initialization complete
-  Serial.println();
-  Serial.println("[INIT] ✓ All components initialized successfully");
-  Serial.println("[READY] Press button to start recording");
-  Serial.println();
-
-  // Play startup sound
+  // Play startup sound and greeting BEFORE initializing recorder
+  // (because recorder will disable speaker and enable mic)
   playBeep(880, 100);
   delay(100);
   playBeep(1320, 100);
 
   // Speak greeting
   TTS.playK("準備完了。ボタンを押してください", TTS_SPEED);
+
+  // IMPORTANT: Initialize Audio Recorder LAST
+  // This will disable speaker and enable microphone
+  Serial.println("[INIT] Initializing audio recorder...");
+  Serial.println("[INIT] (This will disable speaker and enable microphone)");
+  if (!Recorder.begin(RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
+    Serial.println("[INIT] ERROR: Audio recorder initialization failed");
+    errorMessage = "録音機能初期化失敗";
+    currentState = STATE_ERROR;
+    return;
+  }
+  Serial.println("[INIT] ✓ Audio recorder initialized");
+
+  // Initialization complete
+  Serial.println();
+  Serial.println("[INIT] ✓ All components initialized successfully");
+  Serial.println("[READY] Press button to start recording");
+  Serial.println();
 
   displayMessage("Ready", "Press Btn");
   setLED(COLOR_IDLE);
