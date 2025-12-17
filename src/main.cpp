@@ -9,21 +9,30 @@
 #include "VoiceAPIClient.h"
 #include "AquesTalkTTS.h"
 
-// Configuration (copy config.h.example to config.h and edit)
-#ifdef __has_include
-  #if __has_include("config.h")
-    #include "config.h"
-  #else
-    #warning "config.h not found, using defaults. Copy config.h.example to config.h"
-    #define WIFI_SSID "your_wifi_ssid"
-    #define WIFI_PASSWORD "your_wifi_password"
-    #define API_ENDPOINT "http://192.168.1.100:8000/api/voice"
-    #define USER_ID "test_user"
-    #define RECORDING_SAMPLE_RATE 16000
-    #define MAX_RECORDING_DURATION 5
-    #define TTS_SPEED 100
-    #define SPEAKER_VOLUME 30
-  #endif
+// Configuration - try to include config.h, otherwise use defaults
+#if __has_include("config.h")
+  #include "config.h"
+#endif
+
+// Define defaults if not already defined in config.h
+#ifndef WIFI_SSID
+  #warning "config.h not found, using defaults. Copy config.h.example to config.h"
+  #define WIFI_SSID "your_wifi_ssid"
+  #define WIFI_PASSWORD "your_wifi_password"
+  #define API_ENDPOINT "http://192.168.1.100:8000/api/voice"
+  #define USER_ID "test_user"
+  #define RECORDING_SAMPLE_RATE 16000
+  #define MAX_RECORDING_DURATION 5
+  #define TTS_SPEED 100
+  #define SPEAKER_VOLUME 30
+#endif
+
+// Test mode: allows testing without API server
+// - WiFi connection is attempted but failure doesn't stop initialization
+// - API calls return dummy responses
+// - All hardware features (LED, button, mic, speaker) work normally
+#ifndef TEST_MODE
+  #define TEST_MODE 1  // Set to 0 when API server is ready
 #endif
 
 // Application state
@@ -132,18 +141,27 @@ void handleStateInit() {
   Serial.println("[INIT] Connecting to WiFi...");
   displayMessage("WiFi", "Connecting...");
 
-  if (!APIClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000)) {
-    Serial.println("[INIT] ERROR: WiFi connection failed");
-    errorMessage = "WiFi接続失敗";
-    currentState = STATE_ERROR;
-    return;
-  }
-  Serial.println("[INIT] ✓ WiFi connected");
+  bool wifiConnected = APIClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000);
 
-  // Configure API client
-  APIClient.setAPIEndpoint(API_ENDPOINT);
-  APIClient.setUserID(USER_ID);
-  Serial.println("[INIT] ✓ API client configured");
+  if (wifiConnected) {
+    Serial.println("[INIT] ✓ WiFi connected");
+
+    // Configure API client
+    APIClient.setAPIEndpoint(API_ENDPOINT);
+    APIClient.setUserID(USER_ID);
+    Serial.println("[INIT] ✓ API client configured");
+  } else {
+    Serial.println("[INIT] ERROR: WiFi connection failed");
+
+    #if TEST_MODE
+      Serial.println("[TEST_MODE] Continuing without WiFi...");
+      Serial.println("[TEST_MODE] Hardware features will work, API calls will use dummy responses");
+    #else
+      errorMessage = "WiFi接続失敗";
+      currentState = STATE_ERROR;
+      return;
+    #endif
+  }
 
   // Play startup sound and greeting BEFORE initializing recorder
   // (because recorder will disable speaker and enable mic)
@@ -245,9 +263,19 @@ void handleStateProcessing() {
     std::vector<uint8_t> wavData = Recorder.getWAVData();
     Serial.printf("[PROCESSING] WAV size: %d bytes\n", wavData.size());
 
-    // Send to API
-    Serial.println("[PROCESSING] Sending to backend API...");
-    APIResponse response = APIClient.sendAudio(wavData);
+    // Send to API or use dummy response in TEST_MODE
+    APIResponse response;
+
+    #if TEST_MODE
+      Serial.println("[TEST_MODE] Using dummy response (API server not available)");
+      response.success = true;
+      response.text = "テストモードで動作中です。録音機能は正常です";
+      response.httpCode = 200;
+      delay(500); // Simulate network delay
+    #else
+      Serial.println("[PROCESSING] Sending to backend API...");
+      response = APIClient.sendAudio(wavData);
+    #endif
 
     // Clear recording buffer
     Recorder.clear();
@@ -344,8 +372,13 @@ void handleStateError() {
 // Helper functions
 
 void setLED(uint32_t color) {
-  // AtomS3R has RGB LED
-  M5.dis.fillpix(color);
+  // AtomS3R has RGB LED on GPIO21 (WS2812)
+  // Extract RGB components from 0xRRGGBB format
+  uint8_t r = (color >> 16) & 0xFF;
+  uint8_t g = (color >> 8) & 0xFF;
+  uint8_t b = color & 0xFF;
+
+  M5.Led.setAllColor(r, g, b);
 }
 
 void displayMessage(const char* line1, const char* line2) {
