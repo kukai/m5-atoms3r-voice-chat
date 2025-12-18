@@ -258,10 +258,20 @@ void handleStateProcessing() {
     setLED(COLOR_PROCESSING);
     processingStarted = true;
 
+    // Log memory before processing
+    Serial.printf("[PROCESSING] Free heap: %d bytes, Free PSRAM: %d bytes\n",
+                  ESP.getFreeHeap(), ESP.getFreePsram());
+
     // Get WAV data
     Serial.println("[PROCESSING] Generating WAV data...");
     std::vector<uint8_t> wavData = Recorder.getWAVData();
     Serial.printf("[PROCESSING] WAV size: %d bytes\n", wavData.size());
+
+    // IMPORTANT: Clear recording buffer immediately to free ~160KB
+    Serial.println("[PROCESSING] Clearing recording buffer to free memory...");
+    Recorder.clear();
+    Serial.printf("[PROCESSING] Free heap: %d bytes, Free PSRAM: %d bytes\n",
+                  ESP.getFreeHeap(), ESP.getFreePsram());
 
     // Send to API or use dummy response in TEST_MODE
     APIResponse response;
@@ -276,9 +286,6 @@ void handleStateProcessing() {
       Serial.println("[PROCESSING] Sending to backend API...");
       response = APIClient.sendAudio(wavData);
     #endif
-
-    // Clear recording buffer
-    Recorder.clear();
 
     // Handle response
     if (response.success && response.text.length() > 0) {

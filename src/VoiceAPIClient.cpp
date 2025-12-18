@@ -108,11 +108,15 @@ APIResponse VoiceAPIClient::sendAudio(const std::vector<uint8_t>& audioData) {
 
   Serial.println("[API] Sending audio to backend...");
   Serial.printf("[API] Audio data size: %d bytes\n", audioData.size());
+  Serial.printf("[API] Free heap before encoding: %d bytes, Free PSRAM: %d bytes\n",
+                ESP.getFreeHeap(), ESP.getFreePsram());
 
   // Encode audio to base64
   Serial.println("[API] Encoding to base64...");
   String audioBase64 = base64Encode(audioData);
   Serial.printf("[API] Base64 size: %d bytes\n", audioBase64.length());
+  Serial.printf("[API] Free heap after encoding: %d bytes, Free PSRAM: %d bytes\n",
+                ESP.getFreeHeap(), ESP.getFreePsram());
 
   // Create JSON payload
   StaticJsonDocument<1024> jsonDoc;
