@@ -1,16 +1,18 @@
 /*
  * AudioRecorder.cpp
  *
- * Implementation of audio recording wrapper for M5Stack ATOMIC Echo Base
+ * Implementation of audio recording wrapper using M5EchoBase for M5Stack ATOMIC Echo Base
  */
 
 #include "AudioRecorder.h"
+#include <M5EchoBase.h>
 
 // Global AudioRecorder instance
 AudioRecorder Recorder;
 
 AudioRecorder::AudioRecorder()
-  : initialized(false)
+  : echoBase(nullptr)
+  , initialized(false)
   , recording(false)
   , sampleRate(16000)
   , maxDurationMs(5000)
@@ -28,12 +30,18 @@ size_t AudioRecorder::calculateMaxSamples(uint32_t sampleRate, uint8_t durationS
   return (size_t)sampleRate * durationSec;
 }
 
-bool AudioRecorder::begin(uint32_t sampleRate, uint8_t maxDurationSec) {
+bool AudioRecorder::begin(M5EchoBase* echobase, uint32_t sampleRate, uint8_t maxDurationSec) {
   if (initialized) {
     Serial.println("[RECORDER] Already initialized");
     return true;
   }
 
+  if (echobase == nullptr) {
+    Serial.println("[RECORDER] ERROR: M5EchoBase instance is null");
+    return false;
+  }
+
+  this->echoBase = echobase;
   this->sampleRate = sampleRate;
   this->maxDurationMs = maxDurationSec * 1000;
   this->maxSamples = calculateMaxSamples(sampleRate, maxDurationSec);
@@ -44,15 +52,12 @@ bool AudioRecorder::begin(uint32_t sampleRate, uint8_t maxDurationSec) {
   Serial.printf("[RECORDER] Max samples: %d\n", maxSamples);
   Serial.printf("[RECORDER] Buffer size: %d bytes\n", maxSamples * sizeof(int16_t));
 
-  // Reserve buffer space to avoid reallocation during recording
+  // Reserve buffer space
   audioBuffer.reserve(maxSamples);
-
-  // Note: Speaker/Mic switching is done in startRecording()/stopRecording()
-  // to allow speaker use (beeps, TTS) before recording
+  rawBuffer.reserve(maxSamples * 2);  // uint8_t buffer (2 bytes per int16_t sample)
 
   initialized = true;
   Serial.println("[RECORDER] ✓ Initialization complete");
-  Serial.println("[RECORDER] Note: Speaker will be disabled when recording starts");
 
   return true;
 }
@@ -63,30 +68,54 @@ bool AudioRecorder::startRecording() {
     return false;
   }
 
+  if (echoBase == nullptr) {
+    Serial.println("[RECORDER] ERROR: M5EchoBase instance is null");
+    return false;
+  }
+
   if (recording) {
     Serial.println("[RECORDER] WARNING: Already recording");
     return false;
   }
 
-  // IMPORTANT: Switch from speaker to microphone
-  Serial.println("[RECORDER] Switching from speaker to microphone...");
-  M5.Speaker.end();
-
-  if (!M5.Mic.isEnabled()) {
-    if (!M5.Mic.begin()) {
-      Serial.println("[RECORDER] ERROR: M5.Mic.begin() failed");
-      return false;
-    }
-  }
-
-  M5.Mic.setSampleRate(sampleRate);
-
   // Clear previous recording
   audioBuffer.clear();
+  rawBuffer.clear();
+  rawBuffer.resize(maxSamples * 2);  // Allocate buffer for recording
+
+  Serial.println("[RECORDER] Switching to microphone mode...");
+  echoBase->setMute(true);  // Mute speaker, enable microphone
+  delay(50);  // Wait for mode switch
+
   recordingStartTime = millis();
   recording = true;
 
   Serial.println("[RECORDER] ▶ Recording started");
+
+  // Blocking record call (records entire duration)
+  size_t recordSize = maxSamples * 2;  // bytes
+  echoBase->record(rawBuffer.data(), recordSize);
+
+  // Record complete, convert uint8_t buffer to int16_t samples
+  audioBuffer.clear();
+  for (size_t i = 0; i < recordSize; i += 2) {
+    int16_t sample = (int16_t)((rawBuffer[i + 1] << 8) | rawBuffer[i]);  // Little-endian
+    audioBuffer.push_back(sample);
+  }
+
+  uint32_t duration = millis() - recordingStartTime;
+  recording = false;
+
+  Serial.println("[RECORDER] ■ Recording complete");
+  Serial.printf("[RECORDER] Duration: %d ms\n", duration);
+  Serial.printf("[RECORDER] Samples: %d\n", audioBuffer.size());
+  Serial.printf("[RECORDER] Data size: %d bytes\n", getPCMDataSize());
+
+  // Switch back to speaker mode
+  Serial.println("[RECORDER] Switching back to speaker mode...");
+  echoBase->setMute(false);
+  delay(50);
+
   return true;
 }
 
@@ -97,58 +126,9 @@ bool AudioRecorder::stopRecording() {
   }
 
   recording = false;
-  uint32_t duration = millis() - recordingStartTime;
-
-  Serial.println("[RECORDER] ■ Recording stopped");
-  Serial.printf("[RECORDER] Duration: %d ms\n", duration);
-  Serial.printf("[RECORDER] Samples: %d\n", audioBuffer.size());
-  Serial.printf("[RECORDER] Data size: %d bytes\n", getPCMDataSize());
-
-  // IMPORTANT: Re-enable speaker after microphone use
-  Serial.println("[RECORDER] Re-enabling speaker...");
-  M5.Mic.end();
-  M5.Speaker.begin();
+  Serial.println("[RECORDER] ■ Recording stopped manually");
 
   return true;
-}
-
-bool AudioRecorder::record() {
-  if (!recording) {
-    return false;
-  }
-
-  // Check if max duration reached
-  if (millis() - recordingStartTime >= maxDurationMs) {
-    Serial.println("[RECORDER] Max duration reached, stopping...");
-    stopRecording();
-    return false;
-  }
-
-  // Check if buffer full
-  if (isFull()) {
-    Serial.println("[RECORDER] Buffer full, stopping...");
-    stopRecording();
-    return false;
-  }
-
-  // Record samples from microphone
-  // IMPORTANT: CHUNK_SIZE should be 256 for optimal performance
-  static const size_t CHUNK_SIZE = 256;
-  int16_t samples[CHUNK_SIZE];
-
-  if (M5.Mic.isEnabled()) {
-    // IMPORTANT: Third argument must be sample rate, not 0!
-    if (M5.Mic.record(samples, CHUNK_SIZE, sampleRate)) {
-      // Add samples to buffer (make sure not to exceed max)
-      size_t samplesToAdd = min(CHUNK_SIZE, maxSamples - audioBuffer.size());
-
-      for (size_t i = 0; i < samplesToAdd; i++) {
-        audioBuffer.push_back(samples[i]);
-      }
-    }
-  }
-
-  return true;  // Still recording
 }
 
 uint32_t AudioRecorder::getDurationMs() const {
@@ -160,6 +140,7 @@ uint32_t AudioRecorder::getDurationMs() const {
 
 void AudioRecorder::clear() {
   audioBuffer.clear();
+  rawBuffer.clear();
   recording = false;
   Serial.println("[RECORDER] Buffer cleared");
 }
@@ -213,4 +194,3 @@ std::vector<uint8_t> AudioRecorder::getWAVData() const {
 
   return wavData;
 }
-

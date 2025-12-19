@@ -5,9 +5,13 @@
  */
 
 #include <M5Unified.h>
-#include "AudioRecorder.h"
 #include "VoiceAPIClient.h"
 #include "AquesTalkTTS.h"
+#include <M5EchoBase.h>
+#include "AudioRecorder.h"
+
+// M5EchoBase instance for ATOMIC Echo Base
+M5EchoBase echoBase(I2S_NUM_0);
 
 // Configuration - try to include config.h, otherwise use defaults
 #if __has_include("config.h")
@@ -68,9 +72,7 @@ void playBeep(uint16_t freq, uint16_t duration);
 
 void setup() {
   // M5Stack configuration
-  auto cfg = M5.config();
-  cfg.external_speaker.atomic_echo = true;
-  M5.begin(cfg);
+  M5.begin();
 
   // Serial initialization
   Serial.begin(115200);
@@ -81,11 +83,18 @@ void setup() {
   Serial.println("========================================");
   Serial.println();
 
-  // Speaker initialization
-  M5.Speaker.setVolume(SPEAKER_VOLUME);
-  Serial.printf("[INIT] Speaker volume: %d\n", SPEAKER_VOLUME);
+  // Initialize M5EchoBase with AtomS3R pinmap
+  echoBase.init(RECORDING_SAMPLE_RATE /*Sample Rate*/,
+                38 /*I2C SDA*/, 39 /*I2C SCL*/,
+                7 /*I2S DIN*/, 6 /*I2S WS*/, 5 /*I2S DOUT*/,
+                8 /*I2S BCK*/, Wire);
+
+  echoBase.setSpeakerVolume(SPEAKER_VOLUME);
+  echoBase.setMicGain(ES8311_MIC_GAIN_6DB);
+  Serial.printf("[INIT] EchoBase initialized, volume: %d\n", SPEAKER_VOLUME);
 
   // Display initialization
+  M5.Display.setTextSize(1);
   displayMessage("Starting...");
 
   currentState = STATE_INIT;
@@ -172,11 +181,9 @@ void handleStateInit() {
   // Speak greeting
   TTS.playK("準備完了。ボタンを押してください", TTS_SPEED);
 
-  // IMPORTANT: Initialize Audio Recorder LAST
-  // This will disable speaker and enable microphone
+  // Initialize Audio Recorder with M5EchoBase
   Serial.println("[INIT] Initializing audio recorder...");
-  Serial.println("[INIT] (This will disable speaker and enable microphone)");
-  if (!Recorder.begin(RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
+  if (!Recorder.begin(&echoBase, RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
     Serial.println("[INIT] ERROR: Audio recorder initialization failed");
     errorMessage = "録音機能初期化失敗";
     currentState = STATE_ERROR;
@@ -204,8 +211,20 @@ void handleStateIdle() {
     setLED(COLOR_RECORDING);
     playBeep(880, 100);
 
+    // M5EchoBase.record() is BLOCKING - it records for full duration
     if (Recorder.startRecording()) {
-      currentState = STATE_RECORDING;
+      // Recording complete
+      playBeep(440, 100);
+      delay(50);
+      playBeep(440, 100);
+
+      if (Recorder.getSampleCount() > 0) {
+        currentState = STATE_PROCESSING;
+      } else {
+        Serial.println("[IDLE] ERROR: No data recorded");
+        errorMessage = "音声データなし";
+        currentState = STATE_ERROR;
+      }
     } else {
       Serial.println("[IDLE] ERROR: Failed to start recording");
       errorMessage = "録音開始失敗";
@@ -215,38 +234,8 @@ void handleStateIdle() {
 }
 
 void handleStateRecording() {
-  // Check for manual stop
-  if (M5.BtnA.wasPressed()) {
-    Serial.println("[RECORDING] Manual stop requested");
-    Recorder.stopRecording();
-    playBeep(440, 100);
-
-    if (Recorder.getSampleCount() > 0) {
-      currentState = STATE_PROCESSING;
-    } else {
-      Serial.println("[RECORDING] No data recorded");
-      errorMessage = "音声データなし";
-      currentState = STATE_ERROR;
-    }
-    return;
-  }
-
-  // Continue recording
-  if (!Recorder.record()) {
-    // Recording finished (max duration or buffer full)
-    Serial.println("[RECORDING] Recording complete");
-    playBeep(440, 100);
-    delay(50);
-    playBeep(440, 100);
-
-    if (Recorder.getSampleCount() > 0) {
-      currentState = STATE_PROCESSING;
-    } else {
-      Serial.println("[RECORDING] No data recorded");
-      errorMessage = "音声データなし";
-      currentState = STATE_ERROR;
-    }
-  }
+  // M5EchoBase uses blocking record - this state is not used
+  // State transitions directly from IDLE to PROCESSING
 }
 
 void handleStateProcessing() {

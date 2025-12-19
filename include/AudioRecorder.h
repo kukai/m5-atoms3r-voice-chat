@@ -4,38 +4,37 @@
  * Audio recording wrapper for M5Stack ATOMIC Echo Base
  * Handles microphone input, buffering, and PCM data management
  *
- * Required: M5Unified library with M5.Mic support
+ * Required: M5EchoBase library
  */
 
 #ifndef AUDIO_RECORDER_H
 #define AUDIO_RECORDER_H
 
 #include <Arduino.h>
-#include <M5Unified.h>
 #include <vector>
+
+// Forward declaration
+class M5EchoBase;
 
 class AudioRecorder {
 public:
   AudioRecorder();
   ~AudioRecorder();
 
-  // Initialize audio recorder
+  // Initialize audio recorder with M5EchoBase instance
+  // echobase: Pointer to M5EchoBase instance
   // sampleRate: Recording sample rate in Hz (default: 16000 for Whisper API)
   // maxDurationSec: Maximum recording duration in seconds (default: 5)
   // Returns: true on success, false otherwise
-  bool begin(uint32_t sampleRate = 16000, uint8_t maxDurationSec = 5);
+  bool begin(M5EchoBase* echobase, uint32_t sampleRate = 16000, uint8_t maxDurationSec = 5);
 
-  // Start recording
+  // Start recording (blocks until complete or max duration reached)
   // Returns: true on success, false otherwise
   bool startRecording();
 
   // Stop recording
   // Returns: true on success, false otherwise
   bool stopRecording();
-
-  // Record audio samples (call repeatedly in loop)
-  // Returns: true if still recording, false if max duration reached
-  bool record();
 
   // Check if currently recording
   bool isRecording() const { return recording; }
@@ -73,6 +72,7 @@ public:
   size_t getWAVDataSize() const { return 44 + getPCMDataSize(); }
 
 private:
+  M5EchoBase* echoBase;
   bool initialized;
   bool recording;
   uint32_t sampleRate;
@@ -81,6 +81,7 @@ private:
   unsigned long recordingStartTime;
 
   std::vector<int16_t> audioBuffer;
+  std::vector<uint8_t> rawBuffer;  // Temporary buffer for M5EchoBase.record()
 
   // Calculate max samples from duration and sample rate
   size_t calculateMaxSamples(uint32_t sampleRate, uint8_t durationSec);
