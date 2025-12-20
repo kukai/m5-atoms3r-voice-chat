@@ -22,11 +22,11 @@
 #define USER_ID "user_12345"
 
 // Audio recording settings
-#define RECORDING_SAMPLE_RATE 16000  // Hz
+#define RECORDING_SAMPLE_RATE 16000  // Hz (ES8311 requires 16kHz+)
 #define MAX_RECORDING_DURATION 5     // seconds
 
 // TTS settings
 #define TTS_SPEED 100                // Speaking speed (50-300)
-#define SPEAKER_VOLUME 30            // Speaker volume (0-255)
+#define SPEAKER_VOLUME 50            // Speaker volume (0-100)
 
 #endif // CONFIG_H

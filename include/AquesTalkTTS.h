@@ -12,7 +12,9 @@
 #define AQUESTALK_TTS_H
 
 #include <Arduino.h>
-#include <M5Unified.h>
+
+// Forward declaration
+class M5EchoBase;
 
 // AquesTalk-ESP32 C API declarations
 extern "C" {
@@ -32,9 +34,10 @@ public:
   AquesTalkTTS();
   ~AquesTalkTTS();
 
-  // Initialize TTS engine with Kanji support
+  // Initialize TTS engine with Kanji support and M5EchoBase instance
+  // echobase: Pointer to M5EchoBase instance for audio output
   // Returns: 0 on success, error code otherwise
-  int createK();
+  int createK(M5EchoBase* echobase);
 
   // Synthesize and play text (supports Kanji, Hiragana, Katakana, and Roman phonetic)
   // text: UTF-8 text (e.g., "こんにちは" or "ko'nnichiwa")
@@ -49,6 +52,7 @@ public:
   bool isInitialized() const { return initialized; }
 
 private:
+  M5EchoBase* echoBase;
   bool initialized;
   bool kanjiInitialized;
 

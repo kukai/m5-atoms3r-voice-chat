@@ -54,7 +54,7 @@ bool AudioRecorder::begin(M5EchoBase* echobase, uint32_t sampleRate, uint8_t max
 
   // Reserve buffer space
   audioBuffer.reserve(maxSamples);
-  rawBuffer.reserve(maxSamples * 2);  // uint8_t buffer (2 bytes per int16_t sample)
+  rawBuffer.reserve(maxSamples * 4);  // uint8_t buffer for stereo (2 bytes * 2 channels)
 
   initialized = true;
   Serial.println("[RECORDER] ✓ Initialization complete");
@@ -81,7 +81,7 @@ bool AudioRecorder::startRecording() {
   // Clear previous recording
   audioBuffer.clear();
   rawBuffer.clear();
-  rawBuffer.resize(maxSamples * 2);  // Allocate buffer for recording
+  rawBuffer.resize(maxSamples * 4);  // Allocate buffer for stereo recording (2 bytes * 2 channels)
 
   Serial.println("[RECORDER] Switching to microphone mode...");
   echoBase->setMute(true);  // Mute speaker, enable microphone
@@ -93,14 +93,21 @@ bool AudioRecorder::startRecording() {
   Serial.println("[RECORDER] ▶ Recording started");
 
   // Blocking record call (records entire duration)
-  size_t recordSize = maxSamples * 2;  // bytes
+  // M5EchoBase records stereo data (L/R interleaved)
+  size_t recordSize = maxSamples * 4;  // bytes (2 bytes per sample * 2 channels)
   echoBase->record(rawBuffer.data(), recordSize);
 
-  // Record complete, convert uint8_t buffer to int16_t samples
+  // Record complete, convert stereo uint8_t buffer to mono int16_t samples
+  // Take only left channel (or average L/R for better quality)
   audioBuffer.clear();
-  for (size_t i = 0; i < recordSize; i += 2) {
-    int16_t sample = (int16_t)((rawBuffer[i + 1] << 8) | rawBuffer[i]);  // Little-endian
-    audioBuffer.push_back(sample);
+  for (size_t i = 0; i < recordSize; i += 4) {
+    // Left channel
+    int16_t sampleL = (int16_t)((rawBuffer[i + 1] << 8) | rawBuffer[i]);
+    // Right channel
+    int16_t sampleR = (int16_t)((rawBuffer[i + 3] << 8) | rawBuffer[i + 2]);
+    // Average L and R for mono
+    int16_t mono = (int32_t)(sampleL + sampleR) / 2;
+    audioBuffer.push_back(mono);
   }
 
   uint32_t duration = millis() - recordingStartTime;
@@ -143,6 +150,50 @@ void AudioRecorder::clear() {
   rawBuffer.clear();
   recording = false;
   Serial.println("[RECORDER] Buffer cleared");
+}
+
+bool AudioRecorder::playback() {
+  if (audioBuffer.empty()) {
+    Serial.println("[RECORDER] ERROR: No audio data to playback");
+    return false;
+  }
+
+  if (echoBase == nullptr) {
+    Serial.println("[RECORDER] ERROR: M5EchoBase instance is null");
+    return false;
+  }
+
+  Serial.println("[RECORDER] ♪ Playing back recorded audio...");
+  Serial.printf("[RECORDER] Samples: %d, Duration: %d ms\n", audioBuffer.size(), getDurationMs());
+
+  // Convert mono int16_t to stereo uint8_t
+  size_t stereoSize = audioBuffer.size() * 4;  // 2 bytes per sample * 2 channels
+  uint8_t* stereoData = (uint8_t*)malloc(stereoSize);
+  if (!stereoData) {
+    Serial.println("[RECORDER] ERROR: Failed to allocate playback buffer");
+    return false;
+  }
+
+  // Convert to stereo
+  for (size_t i = 0; i < audioBuffer.size(); i++) {
+    int16_t sample = audioBuffer[i];
+    // Left channel
+    stereoData[i * 4] = sample & 0xFF;
+    stereoData[i * 4 + 1] = (sample >> 8) & 0xFF;
+    // Right channel (duplicate)
+    stereoData[i * 4 + 2] = sample & 0xFF;
+    stereoData[i * 4 + 3] = (sample >> 8) & 0xFF;
+  }
+
+  // Play audio
+  echoBase->setMute(false);
+  delay(10);
+  echoBase->play(stereoData, stereoSize);
+  delay(100);
+
+  free(stereoData);
+  Serial.println("[RECORDER] ♪ Playback complete");
+  return true;
 }
 
 std::vector<uint8_t> AudioRecorder::getWAVData() const {

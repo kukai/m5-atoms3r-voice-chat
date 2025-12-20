@@ -28,7 +28,7 @@ M5EchoBase echoBase(I2S_NUM_0);
   #define RECORDING_SAMPLE_RATE 16000
   #define MAX_RECORDING_DURATION 5
   #define TTS_SPEED 100
-  #define SPEAKER_VOLUME 30
+  #define SPEAKER_VOLUME 50
 #endif
 
 // Test mode: allows testing without API server
@@ -93,6 +93,13 @@ void setup() {
   echoBase.setMicGain(ES8311_MIC_GAIN_6DB);
   Serial.printf("[INIT] EchoBase initialized, volume: %d\n", SPEAKER_VOLUME);
 
+  // Play startup beep (ascending pattern)
+  playBeep(523, 250);  // C5
+  delay(100);
+  playBeep(659, 250);  // E5
+  delay(100);
+  playBeep(784, 300);  // G5
+
   // Display initialization
   M5.Display.setTextSize(1);
   displayMessage("Starting...");
@@ -135,9 +142,13 @@ void loop() {
 void handleStateInit() {
   Serial.println("[INIT] Initializing components...");
 
+  // Play initialization start beep
+  playBeep(1047, 250);  // C6 - high pitch to distinguish from other beeps
+  delay(100);
+
   // Initialize TTS
   Serial.println("[INIT] Initializing TTS...");
-  int ttsResult = TTS.createK();
+  int ttsResult = TTS.createK(&echoBase);
   if (ttsResult != 0) {
     Serial.printf("[INIT] ERROR: TTS initialization failed: %d\n", ttsResult);
     errorMessage = "TTS初期化失敗";
@@ -174,9 +185,9 @@ void handleStateInit() {
 
   // Play startup sound and greeting BEFORE initializing recorder
   // (because recorder will disable speaker and enable mic)
-  playBeep(880, 100);
+  playBeep(880, 250);
   delay(100);
-  playBeep(1320, 100);
+  playBeep(1320, 250);
 
   // Speak greeting
   TTS.playK("準備完了。ボタンを押してください", TTS_SPEED);
@@ -209,16 +220,27 @@ void handleStateIdle() {
 
     displayMessage("Recording...");
     setLED(COLOR_RECORDING);
-    playBeep(880, 100);
+    playBeep(880, 250);
 
     // M5EchoBase.record() is BLOCKING - it records for full duration
     if (Recorder.startRecording()) {
       // Recording complete
-      playBeep(440, 100);
+      playBeep(440, 250);
       delay(50);
-      playBeep(440, 100);
+      playBeep(440, 250);
 
       if (Recorder.getSampleCount() > 0) {
+        // Playback recorded audio for verification
+        Serial.println("[IDLE] Playing back recorded audio...");
+        delay(100);  // Short pause before playback
+
+        // Playback start beep (matches recording start pattern)
+        playBeep(880, 250);
+        delay(100);
+
+        Recorder.playback();
+        delay(100);  // Short pause after playback
+
         currentState = STATE_PROCESSING;
       } else {
         Serial.println("[IDLE] ERROR: No data recorded");
@@ -327,9 +349,9 @@ void handleStateError() {
     setLED(COLOR_ERROR);
 
     // Play error sound
-    playBeep(220, 200);
+    playBeep(220, 250);
     delay(100);
-    playBeep(220, 200);
+    playBeep(220, 250);
 
     // Speak error message
     if (TTS.isInitialized()) {
@@ -390,6 +412,44 @@ void displayMessage(const char* line1, const char* line2) {
 }
 
 void playBeep(uint16_t freq, uint16_t duration) {
-  M5.Speaker.tone(freq, duration);
-  delay(duration + 20);
+  Serial.printf("[BEEP] Generating %d Hz tone for %d ms\n", freq, duration);
+
+  // Generate simple sine wave tone
+  const uint32_t sampleRate = 16000;  // Match M5EchoBase sample rate
+  const size_t numSamples = (sampleRate * duration) / 1000;
+  const size_t bufferSize = numSamples * 4;  // 2 bytes per sample * 2 channels (stereo)
+
+  Serial.printf("[BEEP] Buffer: %d samples, %d bytes\n", numSamples, bufferSize);
+
+  uint8_t* toneBuffer = (uint8_t*)malloc(bufferSize);
+  if (!toneBuffer) {
+    Serial.println("[BEEP] Failed to allocate tone buffer");
+    return;
+  }
+
+  // Generate sine wave (stereo format for M5EchoBase)
+  const float amplitude = 24000.0f;  // ~75% volume
+  for (size_t i = 0; i < numSamples; i++) {
+    float t = (float)i / sampleRate;
+    int16_t sample = (int16_t)(amplitude * sin(2.0f * PI * freq * t));
+
+    // Left channel
+    toneBuffer[i * 4] = sample & 0xFF;
+    toneBuffer[i * 4 + 1] = (sample >> 8) & 0xFF;
+    // Right channel (duplicate)
+    toneBuffer[i * 4 + 2] = sample & 0xFF;
+    toneBuffer[i * 4 + 3] = (sample >> 8) & 0xFF;
+  }
+
+  // Switch to speaker mode and play tone
+  Serial.println("[BEEP] Switching to speaker mode...");
+  echoBase.setMute(false);
+  delay(10);  // Wait for mode switch
+
+  Serial.println("[BEEP] Playing tone...");
+  echoBase.play(toneBuffer, bufferSize);
+  delay(100);  // Wait for playback to stabilize
+
+  Serial.println("[BEEP] Done");
+  free(toneBuffer);
 }

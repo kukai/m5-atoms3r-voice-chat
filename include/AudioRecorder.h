@@ -71,6 +71,10 @@ public:
   // Get WAV file size in bytes (header + PCM data)
   size_t getWAVDataSize() const { return 44 + getPCMDataSize(); }
 
+  // Playback recorded audio
+  // Returns: true on success, false otherwise
+  bool playback();
+
 private:
   M5EchoBase* echoBase;
   bool initialized;

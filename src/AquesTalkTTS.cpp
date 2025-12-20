@@ -5,6 +5,7 @@
  */
 
 #include "AquesTalkTTS.h"
+#include <M5EchoBase.h>
 #include <string.h>  // for memcpy
 
 // Include dictionary data
@@ -38,7 +39,8 @@ extern "C" size_t aqdic_read(size_t pos, size_t size, void *buf) {
 AquesTalkTTS TTS;
 
 AquesTalkTTS::AquesTalkTTS()
-  : initialized(false)
+  : echoBase(nullptr)
+  , initialized(false)
   , kanjiInitialized(false)
   , ttsWorkBuffer(nullptr)
   , k2rWorkBuffer(nullptr) {
@@ -48,11 +50,18 @@ AquesTalkTTS::~AquesTalkTTS() {
   releaseK();
 }
 
-int AquesTalkTTS::createK() {
+int AquesTalkTTS::createK(M5EchoBase* echobase) {
   if (initialized) {
     Serial.println("[TTS] Already initialized");
     return 0;
   }
+
+  if (echobase == nullptr) {
+    Serial.println("[TTS ERROR] M5EchoBase instance is null");
+    return -1;
+  }
+
+  this->echoBase = echobase;
 
   // Allocate work buffer for TTS engine
   ttsWorkBuffer = (uint32_t*)malloc(TTS_WORK_BUFFER_SIZE * sizeof(uint32_t));
@@ -197,22 +206,57 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     return -1;
   }
 
-  // Play all audio at once
+  // Play audio using M5EchoBase
   Serial.println("[TTS] Playing audio...");
-  M5.Speaker.playRaw(
-    audioBuffer,
-    totalSamples,
-    8000,   // 8kHz sample rate
-    false,  // Mono
-    1,      // No repeat
-    0       // Channel 0
-  );
 
-  // Wait for playback to complete
-  while (M5.Speaker.isPlaying()) {
-    delay(10);
+  if (echoBase == nullptr) {
+    Serial.println("[TTS ERROR] M5EchoBase instance is null");
+    free(audioBuffer);
+    return -1;
   }
 
+  // Upsample 8kHz mono to 16kHz stereo
+  // AquesTalk outputs 8kHz, M5EchoBase configured for 16kHz stereo
+  size_t upsampledSamples = totalSamples * 2;  // 2x upsampling
+  size_t audioSize = upsampledSamples * 4;  // 2 bytes per sample * 2 channels (stereo)
+  uint8_t* audioData = (uint8_t*)malloc(audioSize);
+  if (audioData == nullptr) {
+    Serial.println("[TTS ERROR] Failed to allocate audio data buffer");
+    free(audioBuffer);
+    return -1;
+  }
+
+  Serial.printf("[TTS] Upsampling 8kHz->16kHz and converting to stereo: %d -> %d samples, %d bytes\n",
+                totalSamples, upsampledSamples, audioSize);
+
+  // Upsample and convert to stereo
+  // Each input sample is written twice (upsampling) with L/R duplication (stereo)
+  size_t outIdx = 0;
+  for (size_t i = 0; i < totalSamples; i++) {
+    int16_t sample = audioBuffer[i];
+    uint8_t low = sample & 0xFF;
+    uint8_t high = (sample >> 8) & 0xFF;
+
+    // First stereo frame (L, R)
+    audioData[outIdx++] = low;   // L low
+    audioData[outIdx++] = high;  // L high
+    audioData[outIdx++] = low;   // R low
+    audioData[outIdx++] = high;  // R high
+
+    // Second stereo frame (same sample, for upsampling)
+    audioData[outIdx++] = low;   // L low
+    audioData[outIdx++] = high;  // L high
+    audioData[outIdx++] = low;   // R low
+    audioData[outIdx++] = high;  // R high
+  }
+
+  // Switch to speaker mode and play audio
+  echoBase->setMute(false);
+  delay(10);  // Wait for mode switch
+  echoBase->play(audioData, audioSize);
+  delay(100);  // Wait for playback to stabilize
+
+  free(audioData);
   free(audioBuffer);
   Serial.println("[TTS] Playback complete");
   return 0;
