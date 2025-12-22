@@ -1,7 +1,7 @@
 /*
  * config.h.example
  *
- * Configuration template for shopping list voice agent
+ * Configuration template for M5Stack AtomS3R AI Talk Device
  * Copy this file to config.h and fill in your credentials
  *
  * IMPORTANT: config.h is in .gitignore and should NOT be committed
@@ -14,7 +14,11 @@
 #define WIFI_SSID "your_wifi_ssid"
 #define WIFI_PASSWORD "your_wifi_password"
 
-// Backend API endpoint
+// OpenAI API credentials
+// Get your API key from: https://platform.openai.com/api-keys
+#define OPENAI_API_KEY "sk-proj-your_api_key_here"
+
+// Backend API endpoint (for future Phase 1B)
 // Example: "http://192.168.1.100:8000/api/voice"
 #define API_ENDPOINT "http://your_backend_ip:8000/api/voice"
 

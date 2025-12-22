@@ -1,11 +1,13 @@
 /*
- * M5 AtomS3R Shopping List Voice Agent - Main Application
+ * M5 AtomS3R AI Talk Device - Main Application
  *
- * Complete implementation with recording, API communication, and TTS
+ * Phase 1A+: Direct OpenAI API integration (on-device STT + Chat)
+ * Complete implementation with recording, STT, GPT-4o-mini chat, and TTS
  */
 
 #include <M5Unified.h>
-#include "VoiceAPIClient.h"
+#include "WhisperAPIClient.h"
+#include "ChatAPIClient.h"
 #include "AquesTalkTTS.h"
 #include <M5EchoBase.h>
 #include "AudioRecorder.h"
@@ -23,20 +25,19 @@ M5EchoBase echoBase(I2S_NUM_0);
   #warning "config.h not found, using defaults. Copy config.h.example to config.h"
   #define WIFI_SSID "your_wifi_ssid"
   #define WIFI_PASSWORD "your_wifi_password"
-  #define API_ENDPOINT "http://192.168.1.100:8000/api/voice"
-  #define USER_ID "test_user"
+  #define OPENAI_API_KEY "your_openai_api_key_here"
   #define RECORDING_SAMPLE_RATE 16000
   #define MAX_RECORDING_DURATION 5
   #define TTS_SPEED 100
   #define SPEAKER_VOLUME 50
 #endif
 
-// Test mode: allows testing without API server
+// Test mode: allows testing without Whisper API
 // - WiFi connection is attempted but failure doesn't stop initialization
-// - API calls return dummy responses
+// - Whisper API calls return dummy responses
 // - All hardware features (LED, button, mic, speaker) work normally
 #ifndef TEST_MODE
-  #define TEST_MODE 1  // Set to 0 when API server is ready
+  #define TEST_MODE 0  // Set to 0 for real Whisper API calls
 #endif
 
 // Application state
@@ -79,7 +80,8 @@ void setup() {
   delay(100);
 
   Serial.println("========================================");
-  Serial.println("  M5 AtomS3R Shopping List Voice Agent");
+  Serial.println("  M5 AtomS3R AI Talk Device");
+  Serial.println("  Phase 1A+: Whisper + GPT-4o-mini");
   Serial.println("========================================");
   Serial.println();
 
@@ -161,21 +163,24 @@ void handleStateInit() {
   Serial.println("[INIT] Connecting to WiFi...");
   displayMessage("WiFi", "Connecting...");
 
-  bool wifiConnected = APIClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000);
+  bool wifiConnected = WhisperClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000);
 
   if (wifiConnected) {
     Serial.println("[INIT] ✓ WiFi connected");
 
-    // Configure API client
-    APIClient.setAPIEndpoint(API_ENDPOINT);
-    APIClient.setUserID(USER_ID);
-    Serial.println("[INIT] ✓ API client configured");
+    // Configure Whisper API client
+    WhisperClient.setAPIKey(OPENAI_API_KEY);
+    Serial.println("[INIT] ✓ Whisper API client configured");
+
+    // Configure Chat API client
+    ChatClient.setAPIKey(OPENAI_API_KEY);
+    Serial.println("[INIT] ✓ Chat API client configured");
   } else {
     Serial.println("[INIT] ERROR: WiFi connection failed");
 
     #if TEST_MODE
       Serial.println("[TEST_MODE] Continuing without WiFi...");
-      Serial.println("[TEST_MODE] Hardware features will work, API calls will use dummy responses");
+      Serial.println("[TEST_MODE] Hardware features will work, Whisper API calls will use dummy responses");
     #else
       errorMessage = "WiFi接続失敗";
       currentState = STATE_ERROR;
@@ -284,41 +289,61 @@ void handleStateProcessing() {
     Serial.printf("[PROCESSING] Free heap: %d bytes, Free PSRAM: %d bytes\n",
                   ESP.getFreeHeap(), ESP.getFreePsram());
 
-    // Send to API or use dummy response in TEST_MODE
-    APIResponse response;
+    // Send to Whisper API or use dummy response in TEST_MODE
+    WhisperResponse response;
 
     #if TEST_MODE
-      Serial.println("[TEST_MODE] Using dummy response (API server not available)");
+      Serial.println("[TEST_MODE] Using dummy response (Whisper API not called)");
       response.success = true;
       response.text = "テストモードで動作中です。録音機能は正常です";
       response.httpCode = 200;
       delay(500); // Simulate network delay
     #else
-      Serial.println("[PROCESSING] Sending to backend API...");
-      response = APIClient.sendAudio(wavData);
+      Serial.println("[PROCESSING] Sending to Whisper API...");
+      response = WhisperClient.transcribe(wavData);
     #endif
 
     // Handle response
     if (response.success && response.text.length() > 0) {
-      Serial.println("[PROCESSING] ✓ Request successful");
-      Serial.printf("[PROCESSING] Response: %s\n", response.text.c_str());
+      Serial.println("[PROCESSING] ✓ Transcription successful");
+      Serial.printf("[PROCESSING] Transcribed text: %s\n", response.text.c_str());
 
-      // Speak response
-      displayMessage("Speaking...");
-      setLED(COLOR_SPEAKING);
-      TTS.playK(response.text.c_str(), TTS_SPEED);
+      // Get AI response using GPT-4o-mini
+      Serial.println("[PROCESSING] Generating AI response...");
+      ChatResponse chatResponse = ChatClient.chat(response.text);
 
-      // Return to idle
-      displayMessage("Ready", "Press Btn");
-      setLED(COLOR_IDLE);
-      processingStarted = false;
-      currentState = STATE_IDLE;
+      if (chatResponse.success && chatResponse.message.length() > 0) {
+        Serial.println("[PROCESSING] ✓ AI response received");
+        Serial.printf("[PROCESSING] AI: %s\n", chatResponse.message.c_str());
+
+        // Speak AI response
+        displayMessage("Speaking...");
+        setLED(COLOR_SPEAKING);
+        TTS.playK(chatResponse.message.c_str(), TTS_SPEED);
+
+        // Return to idle
+        displayMessage("Ready", "Press Btn");
+        setLED(COLOR_IDLE);
+        processingStarted = false;
+        currentState = STATE_IDLE;
+      } else {
+        Serial.println("[PROCESSING] ✗ AI response failed");
+        Serial.printf("[PROCESSING] Error: %s\n", chatResponse.error.c_str());
+
+        errorMessage = "AI応答失敗";
+        if (chatResponse.error.length() > 0) {
+          errorMessage = chatResponse.error;
+        }
+
+        processingStarted = false;
+        currentState = STATE_ERROR;
+      }
 
     } else {
-      Serial.println("[PROCESSING] ✗ Request failed");
+      Serial.println("[PROCESSING] ✗ Transcription failed");
       Serial.printf("[PROCESSING] Error: %s\n", response.error.c_str());
 
-      errorMessage = "API通信失敗";
+      errorMessage = "音声認識失敗";
       if (response.error.length() > 0) {
         errorMessage = response.error;
       }
@@ -370,14 +395,18 @@ void handleStateError() {
     errorMessage = "";
 
     // Check WiFi connection
-    if (!APIClient.isWiFiConnected()) {
+    if (!WhisperClient.isWiFiConnected()) {
       Serial.println("[ERROR] WiFi disconnected, reconnecting...");
       displayMessage("WiFi", "Reconnecting...");
 
-      if (!APIClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000)) {
+      if (!WhisperClient.connectWiFi(WIFI_SSID, WIFI_PASSWORD, 15000)) {
         errorMessage = "WiFi再接続失敗";
         return;
       }
+
+      // Reconfigure API keys after WiFi reconnection
+      WhisperClient.setAPIKey(OPENAI_API_KEY);
+      ChatClient.setAPIKey(OPENAI_API_KEY);
     }
 
     // Return to idle

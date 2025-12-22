@@ -4,18 +4,39 @@ This file provides guidance to Claude Code when working with this M5Stack AtomS3
 
 ## Project Overview
 
-Shopping list voice agent for M5Stack AtomS3R with ATOMIC Echo Base. Currently in Day 1 phase: testing AquesTalk-ESP32 TTS functionality.
+**M5Stack AtomS3R AI Talk Device** - A standalone voice interaction device using on-device TTS and cloud STT.
+
+**Current Status: Phase 1A+ - Complete AI Conversation Device**
+- Complete conversation loop: Recording → Whisper STT → GPT-4o-mini Chat → AquesTalk TTS
+- On-device implementation (no backend server required)
+- Production-ready AI talk device
+- Base platform for future AI agent extensions
 
 ## Current Development Phase
 
-**Day 1: AquesTalk-ESP32 TTS Verification - ✅ COMPLETED (with Kanji Support)**
-- Status: Successfully verified AquesTalk-ESP32 on AtomS3R with full Japanese text support
+**Phase 1A+: Complete AI Conversation Device - ✅ COMPLETED (2024-12-22)**
+- ✅ WiFi connectivity
+- ✅ Audio recording (M5EchoBase, 16kHz mono)
+- ✅ AquesTalk TTS (Japanese text support)
+- ✅ WhisperAPIClient implementation (STT)
+- ✅ ChatAPIClient implementation (GPT-4o-mini)
+- ✅ Build successful (Flash: 79.3%, RAM: 15.1%)
+- ✅ Device testing successful
+- **Test Results**:
+  - Audio recognition: ✅ "こんにちは。元気ですか？" correctly recognized
+  - AI response: ✅ "こんにちは！私は元気です。あなたはいかがですか？" natural conversation
+  - Latency: ~25 seconds (Whisper 17.9s + GPT-4o-mini 2.7s + TTS)
+  - Cost: ~$0.0007/interaction (~0.1円)
+- Architecture: ATOM S3R → Whisper API → GPT-4o-mini → Local TTS playback
+
+**Completed: Phase 1A - Direct Whisper API Integration**
+- Echo mode implementation (STT → TTS playback)
+- Verified Whisper API integration
+
+**Completed: Day 1 - AquesTalk-ESP32 TTS Verification**
+- Successfully verified AquesTalk-ESP32 on AtomS3R with full Japanese text support
 - Test results: 3/3 successful runs (100% success rate)
-- Audio quality: Practical level, clearly audible
-- Features implemented:
-  - ✅ Roman phonetic mode (initial goal)
-  - ✅ **Kanji/Hiragana direct input** (bonus achievement)
-- Next phase: Week 1 device-side implementation (WiFi, recording, HTTP communication)
+- Features: Roman phonetic mode + Kanji/Hiragana direct input
 
 ## Development Commands
 
@@ -45,18 +66,63 @@ pio clean
 - **Platform**: PlatformIO + Arduino framework
 - **Partition**: Custom 4MB app partition (`max_app_4MB.csv`)
 
-### Current Implementation (Day 1)
+### Current Implementation (Phase 1A+)
 
-**Purpose**: Verify AquesTalk-ESP32 TTS works before full implementation
+**Purpose**: Standalone AI conversation device with direct OpenAI API integration
 
-**Test Code Structure** (`src/main.cpp`):
-1. M5Unified initialization
-2. M5.Speaker basic test (440Hz beep)
-3. AquesTalk-ESP32 initialization
-4. Text-to-speech synthesis test
-5. Audio playback via M5.Speaker
+**Application Flow** (`src/main.cpp`):
+1. M5Unified + M5EchoBase initialization
+2. WiFi connection
+3. WhisperAPIClient configuration (OpenAI API key)
+4. ChatAPIClient configuration (OpenAI API key, system prompt)
+5. AquesTalk TTS initialization
+6. Main loop:
+   - IDLE: Wait for button press
+   - RECORDING: Capture 5 seconds of audio (16kHz mono)
+   - PROCESSING:
+     - Send WAV to Whisper API, get transcription
+     - Send transcription to GPT-4o-mini, get AI response
+   - SPEAKING: Use AquesTalk to speak back the AI response
+   - ERROR: Handle failures with retry logic
 
 ### Key Components
+
+**WhisperAPIClient** (Phase 1A):
+- Location: `src/WhisperAPIClient.cpp`, `include/WhisperAPIClient.h`
+- **Purpose**: Direct OpenAI Whisper API integration for speech-to-text
+- **API**: https://api.openai.com/v1/audio/transcriptions
+- **Authentication**: Bearer token (OpenAI API key)
+- **Request format**: multipart/form-data
+  - `model`: "whisper-1"
+  - `file`: WAV audio data (16kHz, mono)
+- **Response format**: JSON with `text` field
+- **Key methods**:
+  - `transcribe(audioData)`: Send WAV data, returns WhisperResponse
+  - `connectWiFi()`: WiFi connection management
+  - `setAPIKey()`: Configure OpenAI API key
+- **Security**: Uses WiFiClientSecure with `setInsecure()` (for development)
+- **Timeout**: 30 seconds (Whisper API can be slow)
+- **Memory**: Multipart body created in PSRAM, cleared after request
+
+**ChatAPIClient** (Phase 1A+):
+- Location: `src/ChatAPIClient.cpp`, `include/ChatAPIClient.h`
+- **Purpose**: Direct OpenAI GPT-4o-mini API integration for conversation
+- **API**: https://api.openai.com/v1/chat/completions
+- **Authentication**: Bearer token (OpenAI API key)
+- **Model**: gpt-4o-mini (cost-effective, high quality)
+- **Request format**: JSON
+  - `messages`: Array with system prompt + user message
+  - `temperature`: 0.7 (balanced creativity)
+  - `max_tokens`: 150 (concise responses)
+- **Response format**: JSON with `choices[0].message.content`
+- **System Prompt**: "あなたは親しみやすいAIアシスタントです。簡潔で自然な日本語で答えてください。回答は2-3文程度に抑えてください。"
+- **Key methods**:
+  - `chat(userMessage)`: Send message, returns ChatResponse
+  - `setAPIKey()`: Configure OpenAI API key
+  - `setSystemPrompt()`: Customize AI behavior
+- **Security**: Uses WiFiClientSecure with `setInsecure()` (for development)
+- **Timeout**: 30 seconds
+- **Cost**: ~$0.0002/interaction (input + output combined)
 
 **AquesTalk-ESP32**:
 - Location: `lib/aquestalk-esp32_s/` (not in repo, user must download)
@@ -86,28 +152,68 @@ pio clean
 ```
 m5-atoms3r-shopping-list/
 ├── src/
-│   ├── main.cpp              # Day 1 TTS test code (✅ working)
-│   └── AquesTalkTTS.cpp      # TTS wrapper implementation
+│   ├── main.cpp                # Main application (Phase 1A+)
+│   ├── WhisperAPIClient.cpp    # Whisper API client (STT)
+│   ├── ChatAPIClient.cpp       # Chat API client (GPT-4o-mini)
+│   ├── AquesTalkTTS.cpp        # TTS wrapper implementation
+│   ├── AudioRecorder.cpp       # Recording wrapper
+│   └── VoiceAPIClient.cpp      # (Legacy, for Phase 1B migration)
 ├── include/
-│   └── AquesTalkTTS.h        # TTS wrapper header
+│   ├── WhisperAPIClient.h      # Whisper API header
+│   ├── ChatAPIClient.h         # Chat API header
+│   ├── AquesTalkTTS.h          # TTS wrapper header
+│   ├── AudioRecorder.h         # Recording wrapper header
+│   ├── VoiceAPIClient.h        # (Legacy)
+│   ├── config.h                # WiFi/API credentials (NOT in repo)
+│   └── config.h.example        # Configuration template
 ├── lib/
-│   └── aquestalk-esp32_s/    # AquesTalk library (not in repo)
-├── test/                      # Test files
-├── platformio.ini            # PlatformIO config
-├── max_app_4MB.csv           # Custom partition table
+│   └── aquestalk-esp32_s/      # AquesTalk library (not in repo)
+├── test/                        # Test files
+├── platformio.ini              # PlatformIO config
+├── max_app_4MB.csv             # Custom partition table
 ├── .gitignore
-├── README.md                 # User documentation
-├── CLAUDE.md                 # This file (dev guidance)
-├── PROJECT_SPEC.md           # Full project specification
-├── DECISIONS.md              # Technical decisions log
-└── TODO.md                   # Development task list
+├── README.md                   # User documentation
+├── CLAUDE.md                   # This file (dev guidance)
+├── PROJECT_SPEC.md             # Full project specification
+├── DECISIONS.md                # Technical decisions log
+└── TODO.md                     # Development task list
 ```
+
+## Configuration (Phase 1A+)
+
+### config.h Setup
+
+**CRITICAL**: You must create `include/config.h` before building. This file contains your WiFi credentials and OpenAI API key.
+
+1. Copy the template:
+   ```bash
+   cp include/config.h.example include/config.h
+   ```
+
+2. Edit `include/config.h` and fill in:
+   ```cpp
+   #define WIFI_SSID "your_wifi_network"
+   #define WIFI_PASSWORD "your_wifi_password"
+   #define OPENAI_API_KEY "sk-proj-..."  // Get from https://platform.openai.com/api-keys
+   ```
+
+3. **IMPORTANT**: `config.h` is in `.gitignore` and will NOT be committed to git
+
+### OpenAI API Key
+
+- Get your API key: https://platform.openai.com/api-keys
+- **Whisper API Cost**: $0.006 per minute of audio (~$0.0005 per 5-second recording)
+- **GPT-4o-mini Cost**: $0.15/MTok input, $0.60/MTok output (~$0.0002 per interaction)
+- **Total Cost**: ~$0.0007 per interaction (~0.1円)
+- Models: whisper-1, gpt-4o-mini
 
 ## Dependencies
 
 ### PlatformIO Libraries
 - `m5stack/M5Unified`: Hardware abstraction (**MUST use latest version**)
 - `m5stack/M5Atomic-EchoBase`: ATOMIC Echo Base support (**REQUIRED**)
+- `bblanchon/ArduinoJson`: JSON parsing (**REQUIRED for Whisper API**)
+- Built-in: `WiFi`, `HTTPClient`, `WiFiClientSecure`
 
 ### External Libraries
 - AquesTalk ESP32-S3: Commercial TTS library (evaluation version available)
@@ -243,13 +349,18 @@ TTS.playK("牛乳を追加しました", 100);    // Full Japanese sentence
 TTS.releaseK();
 ```
 
-## Future Implementation (After Day 1)
+## Future Implementation (Phase 1B and Beyond)
 
-Once TTS verified, next phases:
-- WiFi connectivity
-- Audio recording (M5.Mic)
-- Backend API integration (STT/LLM)
-- Full shopping list features
+**Phase 1B: Backend Migration** (Optional)
+- Migrate Whisper + Chat API calls to centralized backend
+- Add conversation history management
+- Multi-user support with DynamoDB
+
+**Phase 2: Agent Features**
+- Shopping list management
+- Item addition/removal via voice
+- Shopping list query and retrieval
+- Integration with shopping services
 
 See `PROJECT_SPEC.md` and `TODO.md` for complete roadmap.
 

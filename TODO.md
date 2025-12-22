@@ -84,7 +84,39 @@
 
 ---
 
-## 🟡 Week 1: デバイス側実装（Day 2-7）
+## ✅ Phase 1A+: オンデバイスSTT + Chat（完了）
+
+### 実装内容
+- [x] **WhisperAPIClient実装** (2024-12-22)
+  - [x] OpenAI Whisper API直接呼び出し
+  - [x] multipart/form-data形式
+  - [x] HTTPS通信（WiFiClientSecure）
+  - [x] JSONレスポンスパース
+  - [x] エラーハンドリング
+- [x] **ChatAPIClient実装** (2024-12-22)
+  - [x] OpenAI GPT-4o-mini統合
+  - [x] Chat Completion API
+  - [x] システムプロンプト設定
+  - [x] 簡潔で自然な日本語応答
+- [x] **統合実装**
+  - [x] 録音 → Whisper STT → GPT-4o-mini Chat → AquesTalk TTS
+  - [x] エコーモードから会話モードへ移行
+  - [x] エラーハンドリング（WiFi再接続、API失敗）
+- [x] **テスト**
+  - [x] デバイステスト成功
+  - [x] 音声認識精度確認
+  - [x] 会話応答品質確認
+  - [x] レイテンシ測定（約25秒）
+
+### 成果
+- ✅ 単体動作するAI会話デバイス完成
+- ✅ コスト効率: 約$0.0007/回（約0.1円）
+- ✅ ビルドサイズ: Flash 79.3%, RAM 15.1%
+- ✅ AIおしゃべりデバイスのベースプラットフォーム確立
+
+---
+
+## 🟢 Week 1: デバイス側実装（Day 2-7）- 完了
 
 ### ATOM S3R ファームウェア
 - [x] WiFi接続処理実装
@@ -114,19 +146,19 @@
   - [x] 録音開始/終了音（880Hz/440Hz×2）
   - [x] プレイバック開始音（880Hz）
   - [x] エラー音（220Hz×2）
-- [ ] HTTP通信実装
-  - [ ] 音声データPOST
-  - [ ] レスポンス受信
-  - [ ] エラーハンドリング
+- [x] HTTP通信実装
+  - [x] 音声データPOST（Whisper API）
+  - [x] レスポンス受信（JSON）
+  - [x] エラーハンドリング
 
 ### テスト
 - [x] 単体テスト（録音機能）
 - [x] 単体テスト（TTS機能）
 - [x] 単体テスト（ビープ音）
 - [x] WiFi接続テスト（IP取得、信号強度確認）
-- [ ] HTTP通信テスト（バックエンドAPI連携）
-- [ ] 統合テスト（録音→POST→応答→再生）
-- [ ] エラーケーステスト
+- [x] HTTP通信テスト（Whisper API + GPT-4o-mini API）
+- [x] 統合テスト（録音→Whisper→GPT-4o-mini→TTS）
+- [x] エラーケーステスト（WiFi再接続、API失敗）
 
 ### 完了した技術課題
 - [x] **M5EchoBase API移行** (2024-12-20)
@@ -297,4 +329,4 @@
 
 - 2024-12-12: 初版作成
 - 2024-12-20: M5EchoBase API移行完了、録音・TTS・ビープ音実装完了
-- 2024-12-22: WiFi接続テスト成功（IP取得確認）
+- 2024-12-22: Phase 1A+ 完了（Whisper STT + GPT-4o-mini Chat統合、デバイステスト成功）

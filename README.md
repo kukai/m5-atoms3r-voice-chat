@@ -1,59 +1,69 @@
-# M5 AtomS3R 買い物リスト音声エージェント
+# M5 AtomS3R AI Talk Device
 
-M5Stack AtomS3R + ATOMIC Echo Baseを使った買い物リスト音声エージェントプロジェクトです。
+M5Stack AtomS3R + ATOMIC Echo Baseを使ったAI会話デバイス（Phase 1A+: 完成版）
 
 ## 現在の状態
 
-**✅ Week 1: デバイス側実装完了**
+**✅ Phase 1A+: Whisper STT + GPT-4o-mini Chat - 完成！**
 
-このプロジェクトは段階的に実装を進めています。現在、デバイス側のファームウェア実装が完了しました。
+### ビルド状況
+- ✅ コンパイル成功 (Flash: 79.3%, RAM: 15.1%)
+- ✅ 依存関係解決済み
+- ✅ デバイステスト成功
 
 ### 完了項目
-- [x] プロジェクト設計完了（PROJECT_SPEC.md、DECISIONS.md参照）
-- [x] PlatformIO環境セットアップ
-- [x] プロジェクト構造作成
 - [x] **Day 1: AquesTalk-ESP32 TTS動作確認** ✅
-  - [x] M5Speaker基本テスト（ビープ音）
-  - [x] AquesTalk初期化・音声合成
-  - [x] 音声再生テスト
   - [x] 漢字/ひらがな直接入力対応（辞書組み込み）
-- [x] **Week 1: デバイス側実装** ✅
-  - [x] 録音処理実装（AudioRecorder クラス）
-  - [x] WAV形式エンコード
+- [x] **Phase 1A: オンデバイスSTT実装** ✅
   - [x] WiFi接続処理
-  - [x] HTTP通信実装（VoiceAPIClient クラス）
-  - [x] 状態管理実装（IDLE/RECORDING/PROCESSING/SPEAKING/ERROR）
-  - [x] AquesTalk統合
+  - [x] 録音処理実装（AudioRecorder、16kHz mono）
+  - [x] WhisperAPIClient実装（multipart/form-data）
+  - [x] AquesTalk TTS統合（日本語音声合成）
+  - [x] 状態管理（IDLE/RECORDING/PROCESSING/SPEAKING/ERROR）
   - [x] LED表示による状態可視化
   - [x] エラーハンドリング
+- [x] **Phase 1A+: Chat機能追加** ✅ (2024-12-22)
+  - [x] ChatAPIClient実装（GPT-4o-mini）
+  - [x] 自然な日本語会話応答
+  - [x] エコーモード → 会話モード
+  - [x] システムプロンプト設定
+  - [x] デバイステスト成功
 
-### 次のステップ
-- [ ] バックエンドAPI実装（Week 1-2）
-  - [ ] FastAPI基礎構築
-  - [ ] Whisper API統合（STT）
-  - [ ] Claude API統合（LLM + Function Calling）
-  - [ ] DynamoDB連携
-  - [ ] FCM通知
-- [ ] 統合テスト（Week 2）
-- [ ] 家族テスト（Week 3-4）
+### テスト結果
+- ✅ 音声認識精度: 良好
+- ✅ 会話応答品質: 自然で簡潔
+- ✅ レイテンシ: 約25秒（録音→応答完了）
+- ✅ コスト: 約$0.0007/回（約0.1円）
+
+### 次のステップ（オプション）
+- [ ] システムプロンプトカスタマイズ（キャラクター設定等）
+- [ ] 会話履歴保持（数往復の文脈維持）
+- [ ] 用途特化版への転用（翻訳、ニュース読み上げ等）
 
 ## プロジェクト概要
 
 ### 目的
-家族が毎日使える実用的な買い物リスト音声ガジェット
+**AIおしゃべりデバイスのベースプラットフォーム**
 
-### 主な機能（予定）
-1. 音声でアイテムを追加
-2. リストの読み上げ
-3. アイテムの削除
-4. リスト全削除
+Phase 1A+: 音声認識してAIが会話応答（完成版）
+- 単体で動作する実用的なAI会話デバイス
+- 低コスト・高品質な会話体験
+- 将来的なエージェント機能拡張のベース
 
-### システム構成
+### 現在の機能（Phase 1A+）
+1. ボタンを押して5秒間録音
+2. Whisper APIで音声認識
+3. GPT-4o-miniが自然な日本語で応答
+4. AquesTalkで音声合成・再生
+5. LED表示で状態可視化
+
+### システム構成（Phase 1A+）
 - **デバイス**: M5Stack AtomS3R + ATOMIC Echo Base
 - **TTS**: AquesTalk-ESP32（デバイス組み込み、完全無料）
-- **STT**: OpenAI Whisper API（バックエンド）
-- **LLM**: Anthropic Claude API (Haiku 4.5)（バックエンド）
-- **データストア**: AWS DynamoDB
+- **STT**: OpenAI Whisper API（直接呼び出し）
+- **LLM**: OpenAI GPT-4o-mini（コスパ最強）
+- **接続**: WiFi必須
+- **コスト**: 約$0.0007/回 (約0.1円)
 
 ## ハードウェア要件
 
@@ -95,7 +105,7 @@ lib/aquestalk-esp32_s/
 - 評価版では「ナ行、マ行」→「ヌ」の制限があります
 - 個人利用は無料、商用利用にはライセンス購入が必要です
 
-## セットアップ手順
+## セットアップ手順（Phase 1A）
 
 ### 1. PlatformIO環境のセットアップ
 
@@ -110,23 +120,28 @@ lib/aquestalk-esp32_s/
 
 ### 3. 設定ファイルの作成
 
-```bash
-# 設定ファイルのテンプレートをコピー
-cp include/config.h.example include/config.h
-
-# config.hを編集してWiFi認証情報とAPIエンドポイントを設定
-```
+**CRITICAL**: `include/config.h` に認証情報を設定する必要があります。
 
 `include/config.h` を編集：
 
 ```cpp
-#define WIFI_SSID "your_wifi_ssid"
+#define WIFI_SSID "your_wifi_network"
 #define WIFI_PASSWORD "your_wifi_password"
-#define API_ENDPOINT "http://your_backend_ip:8000/api/voice"
-#define USER_ID "user_12345"
+#define OPENAI_API_KEY "sk-proj-..."  // https://platform.openai.com/api-keys から取得
 ```
 
-### 4. ビルドとアップロード
+**注意**: `config.h` は `.gitignore` に含まれており、Gitにコミットされません。
+
+### 4. OpenAI API Key取得
+
+1. https://platform.openai.com/api-keys にアクセス
+2. 新しいAPIキーを作成
+3. `sk-proj-` で始まるキーをコピー
+4. `include/config.h` の `OPENAI_API_KEY` に貼り付け
+
+**コスト**: $0.006/分 (5秒録音で約$0.005)
+
+### 5. ビルドとアップロード
 
 ```bash
 # ビルド
@@ -142,35 +157,43 @@ pio device monitor
 pio run --target upload --target monitor
 ```
 
-## 使い方
+## 使い方（Phase 1A: エコーモード）
 
-1. **起動**: デバイスを接続すると自動的に初期化が始まります
+### 基本フロー
+
+1. **起動**: デバイスを接続すると自動的に初期化
    - WiFi接続
+   - Whisper API設定
    - TTS初期化
-   - 録音機能初期化
+   - 「準備完了。ボタンを押してください」と音声案内
 
 2. **録音開始**: ボタンを押す
    - LEDが赤色に点灯
    - ビープ音が鳴る
-   - 録音開始
+   - 5秒間録音（自動停止）
 
-3. **録音停止**:
-   - もう一度ボタンを押す（手動停止）
-   - または5秒経過（自動停止）
-   - ダブルビープ音が鳴る
+3. **録音完了**:
+   - ダブルビープ音
+   - 録音した音声を確認用に再生
 
-4. **処理中**:
+4. **音声認識中**:
    - LEDが黄色に点灯
-   - バックエンドAPIに音声を送信
-   - レスポンスを受信
+   - Whisper APIに送信
+   - テキストに変換
 
 5. **応答再生**:
    - LEDが青色に点灯
-   - TTSで応答を読み上げ
+   - 認識したテキストをAquesTalkで読み上げ
 
 6. **待機状態に戻る**:
    - LEDが緑色に点灯
    - 次の録音待ち
+
+### エラー時
+
+- LEDが紫色に点灯
+- 「エラーが発生しました」と音声案内
+- ボタンを押すとリトライ
 
 ## LED状態表示
 
