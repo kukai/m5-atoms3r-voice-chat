@@ -140,8 +140,10 @@ int AquesTalkTTS::playK(const char* text, int speed) {
   }
 
   Serial.printf("[TTS] Input text: %s\n", text);
+  Serial.printf("[TTS] Text length: %d characters\n", strlen(text));
 
-  char romanBuffer[512];
+  // Allocate larger buffer for roman conversion (Japanese text expands significantly)
+  char romanBuffer[2048];
   const char* koeText = text;
 
   // Try Kanji conversion if available
@@ -150,9 +152,67 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     if (convRet == 0) {
       koeText = romanBuffer;
       Serial.printf("[TTS] Converted to roman: %s\n", romanBuffer);
+      Serial.printf("[TTS] Roman length: %d characters\n", strlen(romanBuffer));
     } else {
-      Serial.printf("[TTS WARNING] Kanji conversion failed: %d - using input as-is\n", convRet);
-      // Fall back to using input text directly (might be roman phonetic already)
+      Serial.printf("[TTS ERROR] Kanji conversion failed: %d\n", convRet);
+
+      // Speak error message instead of trying to process unconverted text
+      const char* errorMsg = "te'kisuto/no henka'n/ni shippa'i/shimasHita";
+      Serial.println("[TTS] Speaking error message: テキストの変換に失敗しました");
+
+      uint8_t setResult = CAqTkPicoF_SetKoe((const uint8_t*)errorMsg, speed, 0xffff);
+      if (setResult == 0) {
+        // Generate and play error message
+        int16_t* errorAudioBuffer = (int16_t*)ps_malloc(8000 * 5 * sizeof(int16_t));
+        if (errorAudioBuffer) {
+          int totalSamples = 0;
+          short frameBuffer[FRAME_LENGTH];
+
+          while (true) {
+            uint16_t frameLen = 0;
+            uint8_t synthResult = CAqTkPicoF_SyntheFrame(frameBuffer, &frameLen);
+            if (synthResult == 1) break;
+            if (synthResult != 0) {
+              free(errorAudioBuffer);
+              return synthResult;
+            }
+            if (frameLen > 0 && totalSamples + frameLen <= 8000 * 5) {
+              memcpy(&errorAudioBuffer[totalSamples], frameBuffer, frameLen * sizeof(int16_t));
+              totalSamples += frameLen;
+            }
+          }
+
+          // Play error message
+          if (totalSamples > 0) {
+            size_t audioSize = totalSamples * 2 * 4;
+            uint8_t* audioData = (uint8_t*)ps_malloc(audioSize);
+            if (audioData) {
+              size_t outIdx = 0;
+              for (int i = 0; i < totalSamples; i++) {
+                int16_t sample = errorAudioBuffer[i];
+                uint8_t low = sample & 0xFF;
+                uint8_t high = (sample >> 8) & 0xFF;
+                audioData[outIdx++] = low;
+                audioData[outIdx++] = high;
+                audioData[outIdx++] = low;
+                audioData[outIdx++] = high;
+                audioData[outIdx++] = low;
+                audioData[outIdx++] = high;
+                audioData[outIdx++] = low;
+                audioData[outIdx++] = high;
+              }
+              echoBase->setMute(false);
+              delay(10);
+              echoBase->play(audioData, audioSize);
+              delay(100);
+              free(audioData);
+            }
+          }
+          free(errorAudioBuffer);
+        }
+      }
+
+      return convRet;  // Return error code
     }
   } else {
     Serial.println("[TTS] Using input as roman phonetic (Kanji support not available)");
@@ -165,11 +225,13 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     return setResult;
   }
 
-  // Allocate buffer for all audio data (max 5 seconds at 8kHz)
-  const int maxSamples = 8000 * 5;
-  int16_t* audioBuffer = (int16_t*)malloc(maxSamples * sizeof(int16_t));
+  // Allocate buffer for all audio data (max 25 seconds at 8kHz)
+  // Use PSRAM for large buffers to avoid SRAM exhaustion
+  // 25 seconds should cover most GPT-4o-mini responses
+  const int maxSamples = 8000 * 25;
+  int16_t* audioBuffer = (int16_t*)ps_malloc(maxSamples * sizeof(int16_t));
   if (!audioBuffer) {
-    Serial.println("[TTS ERROR] Failed to allocate audio buffer");
+    Serial.println("[TTS ERROR] Failed to allocate audio buffer in PSRAM");
     return -1;
   }
 
@@ -178,14 +240,19 @@ int AquesTalkTTS::playK(const char* text, int speed) {
 
   // Synthesize all frames
   Serial.println("[TTS] Synthesizing frames...");
+  bool bufferFull = false;
   while (true) {
     uint16_t frameLen = 0;
     uint8_t synthResult = CAqTkPicoF_SyntheFrame(frameBuffer, &frameLen);
 
     if (synthResult == 1) {
       // EOD (End of Data)
-      Serial.printf("[TTS] Synthesis complete: %d samples (%d ms)\n",
-                    totalSamples, totalSamples * 1000 / 8000);
+      Serial.printf("[TTS] Synthesis complete: %d samples (%.1f sec)\n",
+                    totalSamples, (float)totalSamples / 8000);
+      if (bufferFull) {
+        Serial.println("[TTS WARNING] Response truncated - exceeded buffer capacity");
+        Serial.println("[TTS WARNING] Consider using shorter system prompt or sentence splitting");
+      }
       break;
     } else if (synthResult != 0) {
       Serial.printf("[TTS ERROR] CAqTkPicoF_SyntheFrame() failed: %d\n", synthResult);
@@ -194,9 +261,18 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     }
 
     // Copy frame to audio buffer
-    if (frameLen > 0 && totalSamples + frameLen <= maxSamples) {
-      memcpy(&audioBuffer[totalSamples], frameBuffer, frameLen * sizeof(int16_t));
-      totalSamples += frameLen;
+    if (frameLen > 0) {
+      if (totalSamples + frameLen <= maxSamples) {
+        memcpy(&audioBuffer[totalSamples], frameBuffer, frameLen * sizeof(int16_t));
+        totalSamples += frameLen;
+      } else {
+        // Buffer full - mark for warning but continue processing to reach EOD
+        if (!bufferFull) {
+          Serial.printf("[TTS WARNING] Buffer capacity reached at %d samples (%.1f sec)\n",
+                        totalSamples, (float)totalSamples / 8000);
+          bufferFull = true;
+        }
+      }
     }
   }
 
@@ -219,9 +295,9 @@ int AquesTalkTTS::playK(const char* text, int speed) {
   // AquesTalk outputs 8kHz, M5EchoBase configured for 16kHz stereo
   size_t upsampledSamples = totalSamples * 2;  // 2x upsampling
   size_t audioSize = upsampledSamples * 4;  // 2 bytes per sample * 2 channels (stereo)
-  uint8_t* audioData = (uint8_t*)malloc(audioSize);
+  uint8_t* audioData = (uint8_t*)ps_malloc(audioSize);
   if (audioData == nullptr) {
-    Serial.println("[TTS ERROR] Failed to allocate audio data buffer");
+    Serial.println("[TTS ERROR] Failed to allocate audio data buffer in PSRAM");
     free(audioBuffer);
     return -1;
   }
@@ -260,4 +336,85 @@ int AquesTalkTTS::playK(const char* text, int speed) {
   free(audioBuffer);
   Serial.println("[TTS] Playback complete");
   return 0;
+}
+
+int AquesTalkTTS::playKWithSplit(const char* text, int speed) {
+  if (!initialized) {
+    Serial.println("[TTS ERROR] Not initialized");
+    return -1;
+  }
+
+  if (!text) {
+    Serial.println("[TTS ERROR] Text is null");
+    return -1;
+  }
+
+  Serial.printf("[TTS] playKWithSplit: %s\n", text);
+  Serial.println("[TTS] Splitting text by sentences...");
+
+  // Split text by Japanese sentence delimiters: 。！？
+  String fullText = String(text);
+  int lastResult = 0;
+  int sentenceCount = 0;
+  size_t pos = 0;
+
+  while (pos < fullText.length()) {
+    // Find next sentence delimiter
+    size_t nextDelim = fullText.length();
+    for (size_t i = pos; i < fullText.length(); ) {
+      // Check for UTF-8 multi-byte characters (Japanese delimiters)
+      uint8_t c = fullText[i];
+      if ((c & 0x80) == 0) {
+        // ASCII character
+        i++;
+      } else if ((c & 0xE0) == 0xC0) {
+        // 2-byte character
+        i += 2;
+      } else if ((c & 0xF0) == 0xE0) {
+        // 3-byte character (most Japanese characters)
+        // Check if this is a delimiter: 。(E38082), ！(EFBC81), ？(EFBC9F)
+        if (i + 2 < fullText.length()) {
+          if ((fullText[i] == 0xE3 && fullText[i+1] == 0x80 && fullText[i+2] == 0x82) ||  // 。
+              (fullText[i] == 0xEF && fullText[i+1] == 0xBC && fullText[i+2] == 0x81) ||  // ！
+              (fullText[i] == 0xEF && fullText[i+1] == 0xBC && fullText[i+2] == 0x9F)) {  // ？
+            nextDelim = i + 3;  // Include the delimiter
+            break;
+          }
+        }
+        i += 3;
+      } else if ((c & 0xF8) == 0xF0) {
+        // 4-byte character
+        i += 4;
+      } else {
+        i++;
+      }
+    }
+
+    // Extract sentence
+    String sentence = fullText.substring(pos, nextDelim);
+    sentence.trim();
+
+    if (sentence.length() > 0) {
+      sentenceCount++;
+      Serial.printf("[TTS] Sentence %d: %s\n", sentenceCount, sentence.c_str());
+
+      // Play this sentence
+      int result = playK(sentence.c_str(), speed);
+      if (result != 0) {
+        Serial.printf("[TTS ERROR] Failed to play sentence %d: %d\n", sentenceCount, result);
+        lastResult = result;
+        // Continue to next sentence even if one fails
+      }
+
+      // Small pause between sentences
+      if (nextDelim < fullText.length()) {
+        delay(300);  // 300ms pause between sentences
+      }
+    }
+
+    pos = nextDelim;
+  }
+
+  Serial.printf("[TTS] playKWithSplit complete: %d sentences played\n", sentenceCount);
+  return lastResult;
 }

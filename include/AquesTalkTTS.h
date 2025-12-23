@@ -45,6 +45,13 @@ public:
   // Returns: 0 on success, error code otherwise
   int playK(const char* text, int speed = 100);
 
+  // Synthesize and play text with sentence splitting for long responses
+  // Splits text by 。！？ and plays each sentence separately
+  // text: UTF-8 text with multiple sentences
+  // speed: Speaking speed (50-300, default: 100)
+  // Returns: 0 on success, error code otherwise
+  int playKWithSplit(const char* text, int speed = 100);
+
   // Release TTS engine
   void releaseK();
 

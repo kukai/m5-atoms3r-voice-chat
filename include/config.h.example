@@ -33,4 +33,7 @@
 #define TTS_SPEED 100                // Speaking speed (50-300)
 #define SPEAKER_VOLUME 50            // Speaker volume (0-100)
 
+// Debug options
+#define PLAYBACK_RECORDING 0         // Set to 1 to play back recorded audio before processing (debug only)
+
 #endif // CONFIG_H

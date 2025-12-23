@@ -30,6 +30,7 @@ M5EchoBase echoBase(I2S_NUM_0);
   #define MAX_RECORDING_DURATION 5
   #define TTS_SPEED 100
   #define SPEAKER_VOLUME 50
+  #define PLAYBACK_RECORDING 0
 #endif
 
 // Test mode: allows testing without Whisper API
@@ -70,6 +71,7 @@ void handleStateProcessing();
 void handleStateSpeaking();
 void handleStateError();
 void playBeep(uint16_t freq, uint16_t duration);
+void playProcessingBeep();
 
 void setup() {
   // M5Stack configuration
@@ -235,16 +237,18 @@ void handleStateIdle() {
       playBeep(440, 250);
 
       if (Recorder.getSampleCount() > 0) {
-        // Playback recorded audio for verification
-        Serial.println("[IDLE] Playing back recorded audio...");
-        delay(100);  // Short pause before playback
+        #if PLAYBACK_RECORDING
+          // Playback recorded audio for verification (debug mode only)
+          Serial.println("[IDLE] Playing back recorded audio...");
+          delay(100);  // Short pause before playback
 
-        // Playback start beep (matches recording start pattern)
-        playBeep(880, 250);
-        delay(100);
+          // Playback start beep (matches recording start pattern)
+          playBeep(880, 250);
+          delay(100);
 
-        Recorder.playback();
-        delay(100);  // Short pause after playback
+          Recorder.playback();
+          delay(100);  // Short pause after playback
+        #endif
 
         currentState = STATE_PROCESSING;
       } else {
@@ -267,12 +271,22 @@ void handleStateRecording() {
 
 void handleStateProcessing() {
   static bool processingStarted = false;
+  static unsigned long lastBeepTime = 0;
+  static unsigned long whisperStartTime = 0;
 
   if (!processingStarted) {
     Serial.println("[PROCESSING] Processing audio...");
     displayMessage("Processing...");
     setLED(COLOR_PROCESSING);
+
+    // Play processing start beep (two quick beeps)
+    playBeep(1047, 100);  // C6
+    delay(80);
+    playBeep(1047, 100);  // C6
+
     processingStarted = true;
+    lastBeepTime = millis();
+    whisperStartTime = millis();
 
     // Log memory before processing
     Serial.printf("[PROCESSING] Free heap: %d bytes, Free PSRAM: %d bytes\n",
@@ -300,13 +314,33 @@ void handleStateProcessing() {
       delay(500); // Simulate network delay
     #else
       Serial.println("[PROCESSING] Sending to Whisper API...");
+
+      // Play periodic beeps during Whisper API processing (every 3 seconds)
+      unsigned long processingStart = millis();
+      bool whisperComplete = false;
+
+      // Start Whisper API call in a way that allows periodic beeps
+      // Note: This is a synchronous call, so we'll add beeps before and after
+      playProcessingBeep();  // First beep before API call
+
       response = WhisperClient.transcribe(wavData);
+
+      // Calculate processing time
+      unsigned long whisperDuration = millis() - processingStart;
+      Serial.printf("[PROCESSING] Whisper API took %lu ms\n", whisperDuration);
     #endif
 
     // Handle response
     if (response.success && response.text.length() > 0) {
       Serial.println("[PROCESSING] ✓ Transcription successful");
       Serial.printf("[PROCESSING] Transcribed text: %s\n", response.text.c_str());
+
+      // Play different beep pattern for Chat API (three short beeps - higher pitch)
+      playBeep(1319, 80);  // E6
+      delay(60);
+      playBeep(1319, 80);  // E6
+      delay(60);
+      playBeep(1319, 80);  // E6
 
       // Get AI response using GPT-4o-mini
       Serial.println("[PROCESSING] Generating AI response...");
@@ -481,4 +515,11 @@ void playBeep(uint16_t freq, uint16_t duration) {
 
   Serial.println("[BEEP] Done");
   free(toneBuffer);
+}
+
+void playProcessingBeep() {
+  // Distinctive processing beep: rising two-tone pattern
+  playBeep(988, 150);   // B5
+  delay(50);
+  playBeep(1175, 150);  // D6
 }
