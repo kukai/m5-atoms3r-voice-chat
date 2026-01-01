@@ -342,18 +342,60 @@ void handleStateProcessing() {
       delay(60);
       playBeep(1319, 80);  // E6
 
-      // Get AI response using GPT-4o-mini
-      Serial.println("[PROCESSING] Generating AI response...");
-      ChatResponse chatResponse = ChatClient.chat(response.text);
+      // Get AI response using GPT-4o-mini STREAMING
+      Serial.println("[PROCESSING] Generating AI response (streaming)...");
+      displayMessage("Speaking...");
+      setLED(COLOR_SPEAKING);
+
+      // Accumulator for sentence detection
+      String sentenceBuffer = "";
+      bool firstSentence = true;
+      unsigned long speakingStartTime = 0;
+
+      // Stream callback: accumulate text and speak complete sentences
+      auto onChunk = [&](const String& chunk) -> bool {
+        sentenceBuffer += chunk;
+
+        // Check for sentence-ending punctuation
+        bool hasSentenceEnd = false;
+        if (sentenceBuffer.endsWith("。") ||
+            sentenceBuffer.endsWith("！") ||
+            sentenceBuffer.endsWith("？") ||
+            sentenceBuffer.endsWith(".\n") ||
+            sentenceBuffer.endsWith("!\n") ||
+            sentenceBuffer.endsWith("?\n")) {
+          hasSentenceEnd = true;
+        }
+
+        // Speak when we have a complete sentence
+        if (hasSentenceEnd && sentenceBuffer.length() > 0) {
+          // Record time to first speech
+          if (firstSentence) {
+            speakingStartTime = millis();
+            unsigned long timeToFirstSpeech = speakingStartTime - whisperStartTime;
+            Serial.printf("[PROCESSING] ✓ Time to first speech: %lu ms\n", timeToFirstSpeech);
+            firstSentence = false;
+          }
+
+          Serial.printf("[STREAMING TTS] Speaking: %s\n", sentenceBuffer.c_str());
+          TTS.playK(sentenceBuffer.c_str(), TTS_SPEED);
+          sentenceBuffer = "";  // Clear buffer after speaking
+        }
+
+        return true;  // Continue streaming
+      };
+
+      ChatResponse chatResponse = ChatClient.chatStreaming(response.text, onChunk);
+
+      // Speak any remaining text
+      if (sentenceBuffer.length() > 0) {
+        Serial.printf("[STREAMING TTS] Speaking remaining: %s\n", sentenceBuffer.c_str());
+        TTS.playK(sentenceBuffer.c_str(), TTS_SPEED);
+      }
 
       if (chatResponse.success && chatResponse.message.length() > 0) {
-        Serial.println("[PROCESSING] ✓ AI response received");
-        Serial.printf("[PROCESSING] AI: %s\n", chatResponse.message.c_str());
-
-        // Speak AI response
-        displayMessage("Speaking...");
-        setLED(COLOR_SPEAKING);
-        TTS.playK(chatResponse.message.c_str(), TTS_SPEED);
+        Serial.println("[PROCESSING] ✓ AI streaming response completed");
+        Serial.printf("[PROCESSING] Full AI response: %s\n", chatResponse.message.c_str());
 
         // Return to idle
         displayMessage("Ready", "Press Btn");
@@ -361,7 +403,7 @@ void handleStateProcessing() {
         processingStarted = false;
         currentState = STATE_IDLE;
       } else {
-        Serial.println("[PROCESSING] ✗ AI response failed");
+        Serial.println("[PROCESSING] ✗ AI streaming response failed");
         Serial.printf("[PROCESSING] Error: %s\n", chatResponse.error.c_str());
 
         errorMessage = "AI応答失敗";
