@@ -427,3 +427,121 @@ pio device monitor --baud 115200
 - [AquesTalk ESP32 Implementation Guide](https://zenn.dev/aoya_uta/articles/44faca65380004)
 - [M5Unified Documentation](https://github.com/m5stack/M5Unified)
 - [PlatformIO Docs](https://docs.platformio.org/)
+
+---
+
+## Documentation Maintenance Rules
+
+### File Roles and Update Timing
+
+#### README.md
+**Purpose**: User-facing project overview, setup guide, and usage instructions
+**Update Timing**:
+- [ ] When completing a new Phase (update features, performance metrics)
+- [ ] When setup procedures change
+- [ ] When API key requirements change
+**Checklist**:
+- [ ] Add ✅ to completed items
+- [ ] Update test results section
+- [ ] Update latency metrics
+- [ ] Update "Last Updated" date
+
+#### CLAUDE.md (this file)
+**Purpose**: Development guide for Claude Code
+**Update Timing**:
+- [ ] When adding new classes/components
+- [ ] When development flow changes
+- [ ] When Current Development Phase changes
+**Checklist**:
+- [ ] Update Phase completion status
+- [ ] Add new components to Key Components section
+- [ ] Update Test Results
+
+#### TODO.md
+**Purpose**: Task management and progress tracking
+**Update Timing**:
+- [ ] When starting a new Phase (add new section)
+- [ ] When completing a Phase (mark complete, record achievements)
+- [ ] When implementing optional features
+**Checklist**:
+- [ ] Add ✅ completion marks
+- [ ] Fill in achievements section
+- [ ] Append to update history
+
+#### DECISIONS.md
+**Purpose**: Record of technical decisions
+**Update Timing**:
+- [ ] When making important technical selections
+- [ ] When deciding on architecture changes
+- [ ] When evaluating trade-offs
+**Checklist**:
+- [ ] Record decision content, reasons, and alternatives
+- [ ] Record outcomes and impacts
+- [ ] Append to update history
+
+#### ARCHITECTURE.md
+**Purpose**: Current system design and implementation details
+**Update Timing**:
+- [ ] When completing a Phase (update to latest design)
+- [ ] When adding new components
+- [ ] When changing system architecture
+**Checklist**:
+- [ ] Update component descriptions
+- [ ] Update performance metrics
+- [ ] Update architecture diagram if needed
+- [ ] Update "Last Updated" date
+
+#### CHANGELOG.md
+**Purpose**: Historical record of changes by Phase
+**Update Timing**:
+- [ ] When completing a Phase (add new entry)
+**Checklist**:
+- [ ] Add new Phase section at the top
+- [ ] List Added/Changed/Removed items
+- [ ] Record performance improvements
+- [ ] Record technical insights
+- [ ] Update "Last Updated" date
+
+---
+
+## PR Creation Checklist
+
+### Documentation Update Verification
+- [ ] README.md: Reflect new features and changes
+- [ ] CLAUDE.md: Update Current Development Phase
+- [ ] TODO.md: Check completed tasks, record achievements
+- [ ] DECISIONS.md: Record technical decisions (if applicable)
+- [ ] ARCHITECTURE.md: Update to latest design (if Phase completed)
+- [ ] CHANGELOG.md: Add Phase entry (if Phase completed)
+
+### Code Changes Verification
+- [ ] Build successful
+- [ ] Device testing successful
+- [ ] Commit message is appropriate
+
+### PR Creation
+- [ ] Title: Concise and specific
+- [ ] Body: Changes, test results, performance metrics
+
+---
+
+## Project Documentation Structure
+
+After consolidation, the project has **6 core markdown files**:
+
+1. **README.md** - User-facing documentation (setup, usage)
+2. **CLAUDE.md** - Development guide (this file)
+3. **TODO.md** - Task management (current work, future plans)
+4. **DECISIONS.md** - Decision log (why we chose X over Y)
+5. **ARCHITECTURE.md** - Current system design (latest implementation)
+6. **CHANGELOG.md** - Historical changes (what changed in each Phase)
+
+All files are kept at project root for visibility and ease of access.
+
+### When to update which file?
+
+**Feature development flow**:
+1. Planning → Update **TODO.md** (add tasks)
+2. Design decision → Update **DECISIONS.md** (record reasoning)
+3. Implementation → Update **CLAUDE.md** (new components)
+4. Phase completion → Update **ARCHITECTURE.md** (latest design), **CHANGELOG.md** (history), **README.md** (user-facing)
