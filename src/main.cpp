@@ -1,12 +1,13 @@
 /*
  * M5 AtomS3R AI Talk Device - Main Application
  *
- * Phase 1A+: Direct OpenAI API integration (on-device STT + Chat)
- * Complete implementation with recording, STT, GPT-4o-mini chat, and TTS
+ * Phase 1B+: Deepgram WebSocket STT + OpenAI Streaming Chat
+ * Real-time speech-to-text with incremental TTS playback
  */
 
 #include <M5Unified.h>
 #include "WhisperAPIClient.h"
+#include "DeepgramAPIClient.h"
 #include "ChatAPIClient.h"
 #include "AquesTalkTTS.h"
 #include <M5EchoBase.h>
@@ -26,8 +27,9 @@ M5EchoBase echoBase(I2S_NUM_0);
   #define WIFI_SSID "your_wifi_ssid"
   #define WIFI_PASSWORD "your_wifi_password"
   #define OPENAI_API_KEY "your_openai_api_key_here"
+  #define DEEPGRAM_API_KEY "your_deepgram_api_key_here"
   #define RECORDING_SAMPLE_RATE 16000
-  #define MAX_RECORDING_DURATION 5
+  #define MAX_RECORDING_DURATION 10  // Maximum recording duration in seconds (with VAD, may stop earlier)
   #define TTS_SPEED 100
   #define SPEAKER_VOLUME 50
   #define PLAYBACK_RECORDING 0
@@ -174,6 +176,10 @@ void handleStateInit() {
     WhisperClient.setAPIKey(OPENAI_API_KEY);
     Serial.println("[INIT] ✓ Whisper API client configured");
 
+    // Configure Deepgram API client
+    DeepgramClient.setAPIKey(DEEPGRAM_API_KEY);
+    Serial.println("[INIT] ✓ Deepgram API client configured");
+
     // Configure Chat API client
     ChatClient.setAPIKey(OPENAI_API_KEY);
     Serial.println("[INIT] ✓ Chat API client configured");
@@ -209,6 +215,11 @@ void handleStateInit() {
   }
   Serial.println("[INIT] ✓ Audio recorder initialized");
 
+  // Enable VAD (Voice Activity Detection)
+  Recorder.enableVAD(true);
+  Recorder.setVADParams(150.0f, 2000);  // RMS threshold: 150 (lower = more sensitive), silence duration: 2000ms
+  Serial.println("[INIT] ✓ VAD enabled (RMS threshold: 150, silence: 2000ms)");
+
   // Initialization complete
   Serial.println();
   Serial.println("[INIT] ✓ All components initialized successfully");
@@ -229,9 +240,24 @@ void handleStateIdle() {
     setLED(COLOR_RECORDING);
     playBeep(880, 250);
 
-    // M5EchoBase.record() is BLOCKING - it records for full duration
+    // Start non-blocking recording
     if (Recorder.startRecording()) {
-      // Recording complete
+      currentState = STATE_RECORDING;
+    } else {
+      Serial.println("[IDLE] ERROR: Failed to start recording");
+      errorMessage = "録音開始失敗";
+      currentState = STATE_ERROR;
+    }
+  }
+}
+
+void handleStateRecording() {
+  // Non-blocking recording - call record() in loop
+  if (Recorder.isRecording()) {
+    bool continueRecording = Recorder.record();
+
+    if (!continueRecording) {
+      // Recording stopped (by max duration or VAD)
       playBeep(440, 250);
       delay(50);
       playBeep(440, 250);
@@ -239,7 +265,7 @@ void handleStateIdle() {
       if (Recorder.getSampleCount() > 0) {
         #if PLAYBACK_RECORDING
           // Playback recorded audio for verification (debug mode only)
-          Serial.println("[IDLE] Playing back recorded audio...");
+          Serial.println("[RECORDING] Playing back recorded audio...");
           delay(100);  // Short pause before playback
 
           // Playback start beep (matches recording start pattern)
@@ -252,21 +278,15 @@ void handleStateIdle() {
 
         currentState = STATE_PROCESSING;
       } else {
-        Serial.println("[IDLE] ERROR: No data recorded");
+        Serial.println("[RECORDING] ERROR: No data recorded");
         errorMessage = "音声データなし";
         currentState = STATE_ERROR;
       }
-    } else {
-      Serial.println("[IDLE] ERROR: Failed to start recording");
-      errorMessage = "録音開始失敗";
-      currentState = STATE_ERROR;
     }
+  } else {
+    // Recording already stopped (shouldn't happen)
+    currentState = STATE_PROCESSING;
   }
-}
-
-void handleStateRecording() {
-  // M5EchoBase uses blocking record - this state is not used
-  // State transitions directly from IDLE to PROCESSING
 }
 
 void handleStateProcessing() {
@@ -303,37 +323,86 @@ void handleStateProcessing() {
     Serial.printf("[PROCESSING] Free heap: %d bytes, Free PSRAM: %d bytes\n",
                   ESP.getFreeHeap(), ESP.getFreePsram());
 
-    // Send to Whisper API or use dummy response in TEST_MODE
-    WhisperResponse response;
+    // Send to Deepgram WebSocket STT
+    String transcribedText = "";
+    bool sttSuccess = false;
 
     #if TEST_MODE
-      Serial.println("[TEST_MODE] Using dummy response (Whisper API not called)");
-      response.success = true;
-      response.text = "テストモードで動作中です。録音機能は正常です";
-      response.httpCode = 200;
+      Serial.println("[TEST_MODE] Using dummy response (Deepgram not called)");
+      transcribedText = "テストモードで動作中です。録音機能は正常です";
+      sttSuccess = true;
       delay(500); // Simulate network delay
     #else
-      Serial.println("[PROCESSING] Sending to Whisper API...");
+      Serial.println("[PROCESSING] Connecting to Deepgram WebSocket...");
+      playProcessingBeep();
 
-      // Play periodic beeps during Whisper API processing (every 3 seconds)
-      unsigned long processingStart = millis();
-      bool whisperComplete = false;
+      unsigned long sttStartTime = millis();
 
-      // Start Whisper API call in a way that allows periodic beeps
-      // Note: This is a synchronous call, so we'll add beeps before and after
-      playProcessingBeep();  // First beep before API call
+      // Connect to Deepgram WebSocket
+      if (DeepgramClient.connect()) {
+        Serial.println("[PROCESSING] ✓ Deepgram connected");
 
-      response = WhisperClient.transcribe(wavData);
+        // Set up callback BEFORE sending audio (results can arrive during transmission)
+        // Note: Deepgram may return multiple final results, so we concatenate them
+        DeepgramClient.setCallback([&](const DeepgramResponse& resp) {
+          if (resp.success && resp.is_final && resp.transcript.length() > 0) {
+            // Concatenate multiple final results (Deepgram sometimes splits long utterances)
+            if (transcribedText.length() > 0) {
+              transcribedText += resp.transcript;  // Append without space (already in transcript)
+            } else {
+              transcribedText = resp.transcript;
+            }
+            sttSuccess = true;
+            Serial.printf("[DEEPGRAM] Final result received: %s\n", resp.transcript.c_str());
+            Serial.printf("[DEEPGRAM] Accumulated text: %s\n", transcribedText.c_str());
+          }
+        });
 
-      // Calculate processing time
-      unsigned long whisperDuration = millis() - processingStart;
-      Serial.printf("[PROCESSING] Whisper API took %lu ms\n", whisperDuration);
+        // Extract PCM data from WAV (skip 44-byte header)
+        size_t pcmSize = wavData.size() - 44;
+        const int16_t* pcmData = (const int16_t*)(wavData.data() + 44);
+        size_t sampleCount = pcmSize / sizeof(int16_t);
+
+        Serial.printf("[PROCESSING] Sending %d samples to Deepgram...\n", sampleCount);
+
+        // Send audio in chunks (8KB at a time)
+        const size_t CHUNK_SAMPLES = 4096;  // 8KB chunks
+        size_t offset = 0;
+
+        while (offset < sampleCount) {
+          size_t chunkSize = min(CHUNK_SAMPLES, sampleCount - offset);
+          DeepgramClient.sendAudio(&pcmData[offset], chunkSize);
+          offset += chunkSize;
+
+          // Process any incoming messages
+          DeepgramClient.loop();
+          delay(10);
+        }
+
+        // Send close frame to signal end of audio
+        DeepgramClient.sendClose();
+        Serial.println("[PROCESSING] Audio sent, waiting for final result...");
+
+        // Wait for final result (max 5 seconds)
+        unsigned long waitStart = millis();
+        while (!sttSuccess && millis() - waitStart < 5000) {
+          DeepgramClient.loop();
+          delay(10);
+        }
+
+        DeepgramClient.disconnect();
+
+        unsigned long sttDuration = millis() - sttStartTime;
+        Serial.printf("[PROCESSING] Deepgram STT took %lu ms\n", sttDuration);
+      } else {
+        Serial.println("[PROCESSING] ✗ Failed to connect to Deepgram");
+      }
     #endif
 
     // Handle response
-    if (response.success && response.text.length() > 0) {
+    if (sttSuccess && transcribedText.length() > 0) {
       Serial.println("[PROCESSING] ✓ Transcription successful");
-      Serial.printf("[PROCESSING] Transcribed text: %s\n", response.text.c_str());
+      Serial.printf("[PROCESSING] Transcribed text: %s\n", transcribedText.c_str());
 
       // Play different beep pattern for Chat API (three short beeps - higher pitch)
       playBeep(1319, 80);  // E6
@@ -385,7 +454,7 @@ void handleStateProcessing() {
         return true;  // Continue streaming
       };
 
-      ChatResponse chatResponse = ChatClient.chatStreaming(response.text, onChunk);
+      ChatResponse chatResponse = ChatClient.chatStreaming(transcribedText, onChunk);
 
       // Speak any remaining text
       if (sentenceBuffer.length() > 0) {
@@ -417,11 +486,14 @@ void handleStateProcessing() {
 
     } else {
       Serial.println("[PROCESSING] ✗ Transcription failed");
-      Serial.printf("[PROCESSING] Error: %s\n", response.error.c_str());
+      String deepgramError = DeepgramClient.getLastError();
+      if (deepgramError.length() > 0) {
+        Serial.printf("[PROCESSING] Error: %s\n", deepgramError.c_str());
+      }
 
       errorMessage = "音声認識失敗";
-      if (response.error.length() > 0) {
-        errorMessage = response.error;
+      if (deepgramError.length() > 0) {
+        errorMessage = deepgramError;
       }
 
       processingStarted = false;

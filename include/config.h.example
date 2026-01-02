@@ -18,6 +18,10 @@
 // Get your API key from: https://platform.openai.com/api-keys
 #define OPENAI_API_KEY "sk-proj-your_api_key_here"
 
+// Deepgram API credentials (for WebSocket STT)
+// Get your API key from: https://console.deepgram.com/
+#define DEEPGRAM_API_KEY "your_deepgram_api_key_here"
+
 // Backend API endpoint (for future Phase 1B)
 // Example: "http://192.168.1.100:8000/api/voice"
 #define API_ENDPOINT "http://your_backend_ip:8000/api/voice"
@@ -27,7 +31,7 @@
 
 // Audio recording settings
 #define RECORDING_SAMPLE_RATE 16000  // Hz (ES8311 requires 16kHz+)
-#define MAX_RECORDING_DURATION 5     // seconds
+#define MAX_RECORDING_DURATION 10    // seconds (with VAD, may stop earlier)
 
 // TTS settings
 #define TTS_SPEED 100                // Speaking speed (50-300)

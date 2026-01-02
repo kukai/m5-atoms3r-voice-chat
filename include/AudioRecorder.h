@@ -28,9 +28,13 @@ public:
   // Returns: true on success, false otherwise
   bool begin(M5EchoBase* echobase, uint32_t sampleRate = 16000, uint8_t maxDurationSec = 5);
 
-  // Start recording (blocks until complete or max duration reached)
+  // Start recording (non-blocking, call record() in loop to capture audio)
   // Returns: true on success, false otherwise
   bool startRecording();
+
+  // Record audio chunk (call in loop while recording)
+  // Returns: true if recording continues, false if stopped (by max duration or VAD)
+  bool record();
 
   // Stop recording
   // Returns: true on success, false otherwise
@@ -75,6 +79,21 @@ public:
   // Returns: true on success, false otherwise
   bool playback();
 
+  // Voice Activity Detection (VAD)
+  // Returns: true if silence detected for sufficient duration, false otherwise
+  bool shouldStopByVAD();
+
+  // Set VAD parameters
+  // rmsThreshold: RMS threshold for voice detection (default: 300)
+  // silenceDurationMs: Duration of silence before stopping (default: 1500ms)
+  void setVADParams(float rmsThreshold = 300.0f, uint32_t silenceDurationMs = 1500);
+
+  // Enable/disable VAD
+  void enableVAD(bool enabled) { vadEnabled = enabled; }
+
+  // Check if VAD is enabled
+  bool isVADEnabled() const { return vadEnabled; }
+
 private:
   M5EchoBase* echoBase;
   bool initialized;
@@ -87,8 +106,17 @@ private:
   std::vector<int16_t> audioBuffer;
   std::vector<uint8_t> rawBuffer;  // Temporary buffer for M5EchoBase.record()
 
+  // VAD parameters
+  bool vadEnabled;
+  float vadRMSThreshold;
+  uint32_t vadSilenceDurationMs;
+  unsigned long lastVoiceActivityTime;
+
   // Calculate max samples from duration and sample rate
   size_t calculateMaxSamples(uint32_t sampleRate, uint8_t durationSec);
+
+  // Calculate RMS (Root Mean Square) of recent samples for VAD
+  float calculateRMS(size_t sampleCount);
 };
 
 // Global AudioRecorder instance

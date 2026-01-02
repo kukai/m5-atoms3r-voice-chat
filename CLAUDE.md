@@ -6,13 +6,37 @@ This file provides guidance to Claude Code when working with this M5Stack AtomS3
 
 **M5Stack AtomS3R AI Talk Device** - A standalone voice interaction device using on-device TTS and cloud STT.
 
-**Current Status: Phase 1A+ - Complete AI Conversation Device**
-- Complete conversation loop: Recording → Whisper STT → GPT-4o-mini Chat → AquesTalk TTS
+**Current Status: Phase 1B+ - Optimized Streaming Conversation Device**
+- Complete conversation loop: Recording (VAD) → Deepgram STT → GPT-4o-mini Streaming → AquesTalk TTS
 - On-device implementation (no backend server required)
-- Production-ready AI talk device
+- Production-ready AI talk device with streaming optimization
 - Base platform for future AI agent extensions
 
 ## Current Development Phase
+
+**Phase 1B+: Deepgram WebSocket STT + VAD - ✅ COMPLETED (2026-01-02)**
+- ✅ VAD (Voice Activity Detection) implementation
+- ✅ Non-blocking recording (10ms chunks)
+- ✅ Recording duration extended (5s → 10s max, auto-stop with VAD)
+- ✅ DeepgramAPIClient implementation (WebSocket STT)
+- ✅ ArduinoWebsockets library patch applied
+- ✅ Build successful (Flash: 80.1%, RAM: 15.2%)
+- ✅ Device testing successful
+- **Test Results**:
+  - Recording: ~10 seconds (VAD auto-stop after 2s silence)
+  - STT: 12.8 seconds (28% faster than Whisper)
+  - Recognition accuracy: 98-100% confidence (Deepgram Nova-2)
+  - Chat first token: 2.0 seconds
+  - **Time to first speech: 15.7 seconds** (37% faster than Phase 1A+)
+  - Streaming completion: 19.1 seconds
+  - Cost: ~$0.0007/interaction (~0.1円)
+- Architecture: ATOM S3R → Deepgram WebSocket → GPT-4o-mini Streaming → Local TTS playback
+
+**Phase 1B: Chat Streaming Optimization - ✅ COMPLETED (2026-01-01)**
+- ✅ OpenAI Streaming API integration (SSE)
+- ✅ Incremental TTS playback (sentence-by-sentence)
+- ✅ Response speed improvement (25s → ~13s)
+- Architecture: ATOM S3R → Whisper API → GPT-4o-mini Streaming → Local TTS playback
 
 **Phase 1A+: Complete AI Conversation Device - ✅ COMPLETED (2024-12-22)**
 - ✅ WiFi connectivity
@@ -66,23 +90,28 @@ pio clean
 - **Platform**: PlatformIO + Arduino framework
 - **Partition**: Custom 4MB app partition (`max_app_4MB.csv`)
 
-### Current Implementation (Phase 1A+)
+### Current Implementation (Phase 1B+)
 
-**Purpose**: Standalone AI conversation device with direct OpenAI API integration
+**Purpose**: Standalone AI conversation device with streaming optimization and VAD
 
 **Application Flow** (`src/main.cpp`):
 1. M5Unified + M5EchoBase initialization
 2. WiFi connection
-3. WhisperAPIClient configuration (OpenAI API key)
-4. ChatAPIClient configuration (OpenAI API key, system prompt)
+3. DeepgramAPIClient configuration (Deepgram API key)
+4. ChatAPIClient configuration (OpenAI API key, system prompt, streaming enabled)
 5. AquesTalk TTS initialization
-6. Main loop:
+6. VAD initialization (RMS threshold: 150, silence: 2000ms)
+7. Main loop:
    - IDLE: Wait for button press
-   - RECORDING: Capture 5 seconds of audio (16kHz mono)
+   - RECORDING: Capture audio (max 10 seconds, auto-stop with VAD)
+     - Non-blocking 10ms chunk processing
+     - VAD monitors RMS and silence duration
    - PROCESSING:
-     - Send WAV to Whisper API, get transcription
-     - Send transcription to GPT-4o-mini, get AI response
-   - SPEAKING: Use AquesTalk to speak back the AI response
+     - Send PCM to Deepgram WebSocket, get streaming transcription
+     - Concatenate multiple final results
+     - Send transcription to GPT-4o-mini Streaming API
+   - SPEAKING: Use AquesTalk to speak back AI response (sentence-by-sentence)
+     - Incremental TTS playback as tokens arrive
    - ERROR: Handle failures with retry logic
 
 ### Key Components

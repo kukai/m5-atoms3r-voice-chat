@@ -1,13 +1,13 @@
 # M5 AtomS3R AI Talk Device
 
-M5Stack AtomS3R + ATOMIC Echo Baseを使ったAI会話デバイス（Phase 1A+: 完成版）
+M5Stack AtomS3R + ATOMIC Echo Baseを使ったAI会話デバイス（Phase 1B+: ストリーミング最適化版）
 
 ## 現在の状態
 
-**✅ Phase 1A+: Whisper STT + GPT-4o-mini Chat - 完成！**
+**✅ Phase 1B+: Deepgram WebSocket STT + Streaming Chat - 完成！**
 
 ### ビルド状況
-- ✅ コンパイル成功 (Flash: 79.3%, RAM: 15.1%)
+- ✅ コンパイル成功 (Flash: 80.1%, RAM: 15.2%)
 - ✅ 依存関係解決済み
 - ✅ デバイステスト成功
 
@@ -28,11 +28,29 @@ M5Stack AtomS3R + ATOMIC Echo Baseを使ったAI会話デバイス（Phase 1A+: 
   - [x] エコーモード → 会話モード
   - [x] システムプロンプト設定
   - [x] デバイステスト成功
+- [x] **Phase 1B: Chat Streaming最適化** ✅ (2026-01-01)
+  - [x] OpenAI Streaming API統合（SSE）
+  - [x] インクリメンタルTTS再生（文単位）
+  - [x] 応答速度改善（25秒 → 約13秒）
+- [x] **Phase 1B+: Deepgram WebSocket STT** ✅ (2026-01-01)
+  - [x] DeepgramAPIClient実装（WebSocket）
+  - [x] ArduinoWebsocketsライブラリパッチ適用
+  - [x] STT速度大幅改善（17.9秒 → 8.5秒、53%削減）
+  - [x] VAD（Voice Activity Detection）実装
+  - [x] 録音時間延長（5秒 → 10秒、VADで自動停止）
+  - [x] 非ブロッキング録音実装
+  - [x] エンドツーエンド最適化完了
 
-### テスト結果
-- ✅ 音声認識精度: 良好
-- ✅ 会話応答品質: 自然で簡潔
-- ✅ レイテンシ: 約25秒（録音→応答完了）
+### テスト結果（Phase 1B+）
+- ✅ 音声認識精度: 優秀（Deepgram Nova-2、信頼度98-100%）
+- ✅ 会話応答品質: 自然で簡潔（GPT-4o-mini）
+- ✅ **VAD機能**: RMS閾値150、2秒無音で自動停止
+- ✅ **レイテンシ**:
+  - 録音: 約10秒（VADで自動停止、最大10秒）
+  - STT: 12.8秒（Whisperから28%短縮）
+  - Chat最初のトークン: 2.0秒
+  - **最初の音声出力まで: 約15.7秒**（Phase 1A+から37%短縮）
+  - ストリーミング完了: 19.1秒
 - ✅ コスト: 約$0.0007/回（約0.1円）
 
 ### 次のステップ（オプション）
@@ -50,20 +68,24 @@ Phase 1A+: 音声認識してAIが会話応答（完成版）
 - 低コスト・高品質な会話体験
 - 将来的なエージェント機能拡張のベース
 
-### 現在の機能（Phase 1A+）
-1. ボタンを押して5秒間録音
-2. Whisper APIで音声認識
-3. GPT-4o-miniが自然な日本語で応答
-4. AquesTalkで音声合成・再生
+### 現在の機能（Phase 1B+）
+1. ボタンを押して録音（最大10秒、**VADで自動停止**）
+2. **Deepgram WebSocket STT**でリアルタイム音声認識（12.8秒）
+3. **GPT-4o-mini Streaming API**が自然な日本語で応答（2.0秒で最初のトークン）
+4. **インクリメンタルTTS再生**で文単位で即座に音声出力
 5. LED表示で状態可視化
+6. **最初の音声出力まで約15.7秒**（従来比37%短縮）
 
-### システム構成（Phase 1A+）
+### システム構成（Phase 1B+）
 - **デバイス**: M5Stack AtomS3R + ATOMIC Echo Base
 - **TTS**: AquesTalk-ESP32（デバイス組み込み、完全無料）
-- **STT**: OpenAI Whisper API（直接呼び出し）
-- **LLM**: OpenAI GPT-4o-mini（コスパ最強）
+- **STT**: **Deepgram WebSocket API**（リアルタイムストリーミング、Nova-2モデル）
+- **LLM**: **OpenAI GPT-4o-mini Streaming API**（SSE形式、文単位出力）
 - **接続**: WiFi必須
 - **コスト**: 約$0.0007/回 (約0.1円)
+  - Deepgram: $0.0043/分（5秒で約$0.0004）
+  - GPT-4o-mini: 約$0.0002/回
+  - Whisper比: ほぼ同等のコスト
 
 ## ハードウェア要件
 
@@ -105,7 +127,7 @@ lib/aquestalk-esp32_s/
 - 評価版では「ナ行、マ行」→「ヌ」の制限があります
 - 個人利用は無料、商用利用にはライセンス購入が必要です
 
-## セットアップ手順（Phase 1A）
+## セットアップ手順（Phase 1B+）
 
 ### 1. PlatformIO環境のセットアップ
 
@@ -118,30 +140,89 @@ lib/aquestalk-esp32_s/
 
 上記の「ライブラリの配置」セクションを参照してください。
 
-### 3. 設定ファイルの作成
+### 3. ArduinoWebsocketsライブラリのパッチ適用
+
+**重要**: ArduinoWebsockets v0.5.4にはESP32でのSSL証明書検証に関するバグがあります。以下のパッチを適用してください。
+
+#### パッチ内容
+
+**ファイル1**: `.pio/libdeps/m5stack-atoms3/ArduinoWebsockets/src/websockets_client.cpp`
+
+227行目付近（`#elif defined(ESP32)`ブロック内）に追加：
+
+```cpp
+#elif defined(ESP32)
+    if(this->_optional_ssl_ca_cert) {
+        client->setCACert(this->_optional_ssl_ca_cert);
+    } else {
+        client->setInsecure();  // ← この行を追加
+    }
+```
+
+**ファイル2**: `.pio/libdeps/m5stack-atoms3/ArduinoWebsockets/src/tiny_websockets/network/esp32/esp32_tcp.hpp`
+
+`SecuredEsp32TcpClient`クラスに`setInsecure()`メソッドを追加：
+
+```cpp
+class SecuredEsp32TcpClient : public GenericEspTcpClient<WiFiClientSecure> {
+public:
+    void setCACert(const char* ca_cert) {
+        this->client.setCACert(ca_cert);
+    }
+
+    void setCertificate(const char* client_ca) {
+        this->client.setCertificate(client_ca);
+    }
+
+    void setPrivateKey(const char* private_key) {
+        this->client.setPrivateKey(private_key);
+    }
+
+    void setInsecure() {  // ← このメソッドを追加
+        this->client.setInsecure();
+    }
+};
+```
+
+**パッチ適用タイミング**: 初回ビルド後、`.pio/libdeps/`ディレクトリにライブラリがダウンロードされたら、上記のパッチを手動で適用してください。
+
+**注意**: `pio pkg update`や`.pio`ディレクトリ削除後は再度パッチ適用が必要です。
+
+### 4. 設定ファイルの作成
 
 **CRITICAL**: `include/config.h` に認証情報を設定する必要があります。
 
-`include/config.h` を編集：
+`include/config.h.example`を`include/config.h`にコピーして編集：
 
 ```cpp
 #define WIFI_SSID "your_wifi_network"
 #define WIFI_PASSWORD "your_wifi_password"
-#define OPENAI_API_KEY "sk-proj-..."  // https://platform.openai.com/api-keys から取得
+#define OPENAI_API_KEY "sk-proj-..."        // https://platform.openai.com/api-keys から取得
+#define DEEPGRAM_API_KEY "your_deepgram_key"  // https://console.deepgram.com/ から取得
 ```
 
 **注意**: `config.h` は `.gitignore` に含まれており、Gitにコミットされません。
 
-### 4. OpenAI API Key取得
+### 5. API Key取得
 
+#### OpenAI API Key
 1. https://platform.openai.com/api-keys にアクセス
 2. 新しいAPIキーを作成
 3. `sk-proj-` で始まるキーをコピー
 4. `include/config.h` の `OPENAI_API_KEY` に貼り付け
 
-**コスト**: $0.006/分 (5秒録音で約$0.005)
+**コスト**: $0.15/1Mトークン（入力）、$0.60/1Mトークン（出力）
 
-### 5. ビルドとアップロード
+#### Deepgram API Key
+1. https://console.deepgram.com/ にアクセス
+2. 新しいAPIキーを作成
+3. キーをコピー
+4. `include/config.h` の `DEEPGRAM_API_KEY` に貼り付け
+
+**コスト**: $0.0043/分（5秒で約$0.0004）
+**無料枠**: $200分の無料クレジット（新規登録時）
+
+### 6. ビルドとアップロード
 
 ```bash
 # ビルド
@@ -157,33 +238,37 @@ pio device monitor
 pio run --target upload --target monitor
 ```
 
-## 使い方（Phase 1A: エコーモード）
+## 使い方（Phase 1B+: ストリーミング会話モード）
 
 ### 基本フロー
 
 1. **起動**: デバイスを接続すると自動的に初期化
    - WiFi接続
-   - Whisper API設定
+   - Deepgram WebSocket設定
+   - Chat API設定
    - TTS初期化
    - 「準備完了。ボタンを押してください」と音声案内
 
 2. **録音開始**: ボタンを押す
    - LEDが赤色に点灯
    - ビープ音が鳴る
-   - 5秒間録音（自動停止）
+   - 最大10秒間録音（VADで自動停止）
 
 3. **録音完了**:
    - ダブルビープ音
-   - 録音した音声を確認用に再生
+   - VAD有効時: 2秒無音で自動停止
+   - VAD無効時: 10秒で自動停止
 
-4. **音声認識中**:
+4. **音声認識中（リアルタイム処理）**:
    - LEDが黄色に点灯
-   - Whisper APIに送信
-   - テキストに変換
+   - **Deepgram WebSocketにリアルタイム送信**
+   - 音声送信中に認識結果を受信（約12.8秒）
 
-5. **応答再生**:
+5. **AI応答生成&音声再生（ストリーミング処理）**:
    - LEDが青色に点灯
-   - 認識したテキストをAquesTalkで読み上げ
+   - **GPT-4o-mini Streaming APIで応答生成**
+   - **文単位でリアルタイム音声出力**（最初の文は約15.7秒で開始）
+   - 次の文を生成しながら並行して音声再生
 
 6. **待機状態に戻る**:
    - LEDが緑色に点灯
@@ -209,17 +294,23 @@ pio run --target upload --target monitor
 m5-atoms3r-shopping-list/
 ├── include/
 │   ├── AudioRecorder.h        # 録音処理クラス
-│   ├── VoiceAPIClient.h       # WiFi/HTTP通信クラス
+│   ├── WhisperAPIClient.h     # Whisper API通信クラス（Phase 1A、レガシー）
+│   ├── ChatAPIClient.h        # Chat API通信クラス（Streaming対応）
+│   ├── DeepgramAPIClient.h    # Deepgram WebSocket STTクラス（Phase 1B+）
 │   ├── AquesTalkTTS.h         # TTSラッパークラス
 │   └── config.h.example       # 設定テンプレート
 ├── src/
-│   ├── main.cpp               # メインアプリケーション
+│   ├── main.cpp               # メインアプリケーション（ストリーミング対応）
 │   ├── AudioRecorder.cpp      # 録音処理実装
-│   ├── VoiceAPIClient.cpp     # WiFi/HTTP通信実装
+│   ├── WhisperAPIClient.cpp   # Whisper API実装（レガシー）
+│   ├── ChatAPIClient.cpp      # Chat API実装（SSE Streaming対応）
+│   ├── DeepgramAPIClient.cpp  # Deepgram WebSocket実装
 │   └── AquesTalkTTS.cpp       # TTS実装
 ├── lib/
 │   └── aquestalk-esp32_s/     # AquesTalk-ESP32ライブラリ（要配置）
 ├── platformio.ini             # PlatformIO設定
+├── STREAMING_DESIGN.md        # ストリーミング最適化設計書（Phase 1B）
+├── DEEPGRAM_STT_DESIGN.md     # Deepgram STT設計書（Phase 1B+）
 ├── PROJECT_SPEC.md            # プロジェクト仕様書
 ├── DECISIONS.md               # 技術的意思決定ログ
 ├── TODO.md                    # 開発タスクリスト
@@ -237,13 +328,23 @@ m5-atoms3r-shopping-list/
 - `record()`: サンプル読み取り（loop内で呼び出し）
 - `getWAVData()`: WAV形式データ取得
 
-### VoiceAPIClient
-WiFi接続、HTTP通信、Base64エンコード
+### DeepgramAPIClient (Phase 1B+)
+Deepgram WebSocket STT、リアルタイム音声認識
 
-- `connectWiFi()`: WiFi接続
-- `setAPIEndpoint()`: APIエンドポイント設定
-- `sendAudio()`: 音声データ送信
-- `parseResponse()`: JSONレスポンス解析
+- `setAPIKey()`: APIキー設定
+- `connect()`: WebSocket接続
+- `sendAudio()`: 音声チャンク送信（8KB単位）
+- `sendClose()`: 音声送信完了通知
+- `loop()`: メッセージ処理（定期的に呼び出し）
+- `setCallback()`: 認識結果コールバック設定
+
+### ChatAPIClient (Phase 1B)
+OpenAI Chat API、Streaming対応
+
+- `setAPIKey()`: APIキー設定
+- `setSystemPrompt()`: システムプロンプト設定
+- `chatStreaming()`: ストリーミングチャット（SSE形式、コールバック駆動）
+- `chat()`: 通常チャット（非ストリーミング）
 
 ### AquesTalkTTS
 テキスト音声合成（漢字/ひらがな対応）
@@ -303,4 +404,4 @@ WiFi接続、HTTP通信、Base64エンコード
 
 ---
 
-**Last Updated**: 2024-12-16 (Week 1デバイス側実装完了)
+**Last Updated**: 2026-01-01 (Phase 1B+ ストリーミング最適化完了)

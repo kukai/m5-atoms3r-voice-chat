@@ -17,7 +17,11 @@ AudioRecorder::AudioRecorder()
   , sampleRate(16000)
   , maxDurationMs(5000)
   , maxSamples(0)
-  , recordingStartTime(0) {
+  , recordingStartTime(0)
+  , vadEnabled(false)
+  , vadRMSThreshold(300.0f)
+  , vadSilenceDurationMs(1500)
+  , lastVoiceActivityTime(0) {
 }
 
 AudioRecorder::~AudioRecorder() {
@@ -80,50 +84,66 @@ bool AudioRecorder::startRecording() {
 
   // Clear previous recording
   audioBuffer.clear();
-  rawBuffer.clear();
-  rawBuffer.resize(maxSamples * 4);  // Allocate buffer for stereo recording (2 bytes * 2 channels)
+  audioBuffer.reserve(maxSamples);
 
   Serial.println("[RECORDER] Switching to microphone mode...");
   echoBase->setMute(true);  // Mute speaker, enable microphone
   delay(50);  // Wait for mode switch
 
   recordingStartTime = millis();
+  lastVoiceActivityTime = millis();  // Initialize VAD timer
   recording = true;
 
   Serial.println("[RECORDER] ▶ Recording started");
 
-  // Blocking record call (records entire duration)
-  // M5EchoBase records stereo data (L/R interleaved)
-  size_t recordSize = maxSamples * 4;  // bytes (2 bytes per sample * 2 channels)
-  echoBase->record(rawBuffer.data(), recordSize);
+  return true;
+}
 
-  // Record complete, convert stereo uint8_t buffer to mono int16_t samples
-  // Take only left channel (or average L/R for better quality)
-  audioBuffer.clear();
-  for (size_t i = 0; i < recordSize; i += 4) {
+bool AudioRecorder::record() {
+  if (!recording) {
+    return false;
+  }
+
+  // Check max duration
+  if (millis() - recordingStartTime >= maxDurationMs) {
+    Serial.printf("[RECORDER] Max duration (%dms) reached\n", maxDurationMs);
+    stopRecording();
+    return false;
+  }
+
+  // Check VAD if enabled
+  if (vadEnabled && shouldStopByVAD()) {
+    Serial.println("[RECORDER] VAD triggered, stopping recording");
+    stopRecording();
+    return false;
+  }
+
+  // Record a chunk (160 samples = 10ms at 16kHz)
+  const size_t CHUNK_SAMPLES = 160;
+  const size_t CHUNK_BYTES = CHUNK_SAMPLES * 4;  // Stereo, 2 bytes per sample * 2 channels
+
+  uint8_t chunk[CHUNK_BYTES];
+  echoBase->record(chunk, CHUNK_BYTES);
+
+  // Convert stereo to mono and append to buffer
+  for (size_t i = 0; i < CHUNK_BYTES; i += 4) {
     // Left channel
-    int16_t sampleL = (int16_t)((rawBuffer[i + 1] << 8) | rawBuffer[i]);
+    int16_t sampleL = (int16_t)((chunk[i + 1] << 8) | chunk[i]);
     // Right channel
-    int16_t sampleR = (int16_t)((rawBuffer[i + 3] << 8) | rawBuffer[i + 2]);
+    int16_t sampleR = (int16_t)((chunk[i + 3] << 8) | chunk[i + 2]);
     // Average L and R for mono
     int16_t mono = (int32_t)(sampleL + sampleR) / 2;
     audioBuffer.push_back(mono);
+
+    // Check buffer overflow
+    if (audioBuffer.size() >= maxSamples) {
+      Serial.println("[RECORDER] Buffer full, stopping recording");
+      stopRecording();
+      return false;
+    }
   }
 
-  uint32_t duration = millis() - recordingStartTime;
-  recording = false;
-
-  Serial.println("[RECORDER] ■ Recording complete");
-  Serial.printf("[RECORDER] Duration: %d ms\n", duration);
-  Serial.printf("[RECORDER] Samples: %d\n", audioBuffer.size());
-  Serial.printf("[RECORDER] Data size: %d bytes\n", getPCMDataSize());
-
-  // Switch back to speaker mode
-  Serial.println("[RECORDER] Switching back to speaker mode...");
-  echoBase->setMute(false);
-  delay(50);
-
-  return true;
+  return true;  // Continue recording
 }
 
 bool AudioRecorder::stopRecording() {
@@ -133,7 +153,17 @@ bool AudioRecorder::stopRecording() {
   }
 
   recording = false;
-  Serial.println("[RECORDER] ■ Recording stopped manually");
+
+  uint32_t duration = millis() - recordingStartTime;
+  Serial.println("[RECORDER] ■ Recording complete");
+  Serial.printf("[RECORDER] Duration: %d ms\n", duration);
+  Serial.printf("[RECORDER] Samples: %d\n", audioBuffer.size());
+  Serial.printf("[RECORDER] Data size: %d bytes\n", getPCMDataSize());
+
+  // Switch back to speaker mode
+  Serial.println("[RECORDER] Switching back to speaker mode...");
+  echoBase->setMute(false);
+  delay(50);
 
   return true;
 }
@@ -244,4 +274,73 @@ std::vector<uint8_t> AudioRecorder::getWAVData() const {
   }
 
   return wavData;
+}
+
+// VAD parameter configuration
+void AudioRecorder::setVADParams(float rmsThreshold, uint32_t silenceDurationMs) {
+  vadRMSThreshold = rmsThreshold;
+  vadSilenceDurationMs = silenceDurationMs;
+  Serial.printf("[RECORDER] VAD params: RMS threshold=%.1f, silence duration=%dms\n",
+                vadRMSThreshold, vadSilenceDurationMs);
+}
+
+// Calculate RMS of recent samples
+float AudioRecorder::calculateRMS(size_t sampleCount) {
+  if (audioBuffer.size() == 0 || sampleCount == 0) {
+    return 0.0f;
+  }
+
+  // Calculate RMS of last N samples
+  size_t startIdx = audioBuffer.size() > sampleCount ? audioBuffer.size() - sampleCount : 0;
+  float sum = 0.0f;
+
+  for (size_t i = startIdx; i < audioBuffer.size(); i++) {
+    float sample = (float)audioBuffer[i];
+    sum += sample * sample;
+  }
+
+  size_t count = audioBuffer.size() - startIdx;
+  return sqrt(sum / count);
+}
+
+// Voice Activity Detection
+bool AudioRecorder::shouldStopByVAD() {
+  if (!vadEnabled || !recording) {
+    return false;
+  }
+
+  // Need at least 100ms of audio to analyze (1600 samples at 16kHz)
+  if (audioBuffer.size() < 1600) {
+    lastVoiceActivityTime = millis();  // Reset timer for initial period
+    return false;
+  }
+
+  // Calculate RMS of recent 100ms (1600 samples at 16kHz)
+  float rms = calculateRMS(1600);
+
+  // Check if voice is active
+  if (rms > vadRMSThreshold) {
+    lastVoiceActivityTime = millis();
+    // Serial.printf("[RECORDER] VAD: Voice active (RMS=%.1f > %.1f)\n", rms, vadRMSThreshold);
+    return false;  // Voice detected, continue recording
+  }
+
+  // Check if silence duration exceeds threshold
+  unsigned long silenceDuration = millis() - lastVoiceActivityTime;
+
+  // Log every 500ms when in silence
+  static unsigned long lastLogTime = 0;
+  if (millis() - lastLogTime > 500) {
+    Serial.printf("[RECORDER] VAD: Silence %lums, RMS=%.1f (threshold: %.1f)\n",
+                  silenceDuration, rms, vadRMSThreshold);
+    lastLogTime = millis();
+  }
+
+  if (silenceDuration >= vadSilenceDurationMs) {
+    Serial.printf("[RECORDER] VAD: Stopping! Silence %lums (RMS=%.1f < %.1f)\n",
+                  silenceDuration, rms, vadRMSThreshold);
+    return true;  // Stop recording due to silence
+  }
+
+  return false;  // Continue recording
 }

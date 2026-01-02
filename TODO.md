@@ -116,7 +116,68 @@
 
 ---
 
-## 🔵 Phase 1B: ストリーミング最適化（2026-01-01～）
+## ✅ Phase 1B+: Deepgram WebSocket STT + VAD（完了 2026-01-02）
+
+### 実装内容
+- [x] **VAD (Voice Activity Detection) 実装**
+  - [x] RMS-based silence detection (threshold: 150)
+  - [x] Silence duration monitoring (2000ms)
+  - [x] Automatic recording stop
+  - [x] Debug logging for RMS values
+- [x] **AudioRecorder改修**
+  - [x] Non-blocking recording (10ms chunk processing)
+  - [x] Recording duration extension (5s → 10s max)
+  - [x] `record()` method for chunk processing
+  - [x] `shouldStopByVAD()` for VAD check
+  - [x] `calculateRMS()` for RMS calculation
+- [x] **DeepgramAPIClient実装**
+  - [x] WebSocket connection to Deepgram API
+  - [x] Real-time audio streaming (4096 samples/chunk)
+  - [x] Callback-based result handling
+  - [x] Multiple final results concatenation
+- [x] **ArduinoWebsockets library patch**
+  - [x] SSL/TLS support fix for ESP32
+  - [x] `setInsecure()` method implementation
+- [x] **テスト**
+  - [x] VAD functional test (auto-stop after 2s silence)
+  - [x] Deepgram STT accuracy test (98-100% confidence)
+  - [x] End-to-end integration test
+
+### 成果
+- ✅ Recording: ~10 seconds (VAD auto-stop)
+- ✅ STT: 12.8 seconds (28% faster than Whisper)
+- ✅ **Time to first speech: 15.7 seconds** (37% faster than Phase 1A+)
+- ✅ Recognition accuracy: 98-100% confidence
+- ✅ Cost: ~$0.0007/interaction
+
+---
+
+## ✅ Phase 1B: ストリーミング最適化（完了 2026-01-01）
+
+### 実装内容
+- [x] **ChatAPIClient Streaming対応**
+  - [x] OpenAI Streaming API integration (SSE)
+  - [x] `chatStreaming()` method implementation
+  - [x] Sentence-based callback (。！？)
+  - [x] Incremental token accumulation
+- [x] **Incremental TTS playback**
+  - [x] Sentence-by-sentence TTS synthesis
+  - [x] Parallel processing (LLM generation + TTS playback)
+- [x] **TCP optimization**
+  - [x] `setNoDelay(true)` for reduced latency
+- [x] **テスト**
+  - [x] First token arrival time measurement (2.0s)
+  - [x] Time to first speech measurement (~13s)
+  - [x] Streaming completion test
+
+### 成果
+- ✅ Response speed: 25 seconds → ~13 seconds
+- ✅ User experience improvement: First speech starts earlier
+- ✅ Streaming architecture established
+
+---
+
+## 🔵 Phase 1B (Original Plan): ストリーミング最適化（2026-01-01～）
 
 ### 目的
 DAZI-AIの実装事例を参考に、レスポンス速度を最適化する（約25秒 → 10秒以下を目標）
@@ -370,7 +431,7 @@ DAZI-AIの実装事例を参考に、レスポンス速度を最適化する（�
 
 ## 🎯 オプション機能（余裕があれば）
 
-- [ ] 音声アクティビティ検出（VAD）で自動録音開始
+- [x] 音声アクティビティ検出（VAD）で自動録音停止 ✅ Phase 1B+で実装
 - [ ] 複数ユーザー対応
 - [ ] 買い物リスト共有機能
 - [ ] スマホアプリUI開発
@@ -406,4 +467,5 @@ DAZI-AIの実装事例を参考に、レスポンス速度を最適化する（�
 - 2024-12-12: 初版作成
 - 2024-12-20: M5EchoBase API移行完了、録音・TTS・ビープ音実装完了
 - 2024-12-22: Phase 1A+ 完了（Whisper STT + GPT-4o-mini Chat統合、デバイステスト成功）
-- 2026-01-01: Phase 1B追加（ストリーミング最適化計画、DAZI-AI参考実装調査）
+- 2026-01-01: Phase 1B完了（OpenAI Streaming API統合、インクリメンタルTTS再生）
+- 2026-01-02: Phase 1B+完了（Deepgram WebSocket STT、VAD実装、非ブロッキング録音）
