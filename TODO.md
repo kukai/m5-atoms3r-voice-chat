@@ -432,6 +432,13 @@ DAZI-AIの実装事例を参考に、レスポンス速度を最適化する（�
 ## 🎯 オプション機能（余裕があれば）
 
 - [x] 音声アクティビティ検出（VAD）で自動録音停止 ✅ Phase 1B+で実装
+- [ ] **M5Unified Mic API移行検討**
+  - [ ] 現状調査: M5EchoBase vs M5Unified Mic APIの機能比較
+  - [ ] M5.Mic.record()の非ブロッキング録音実装検討（10msチャンク）
+  - [ ] VAD互換性確認（RMS計算、raw PCMアクセス）
+  - [ ] Atomic Echo Base対応確認（cfg.external_speaker.atomic_spk）
+  - [ ] メリット: M5EchoBase依存削減、コード簡略化
+  - 参考: Atom Echo S3Rプロジェクトで既にM5Unified移行成功
 - [ ] 複数ユーザー対応
 - [ ] 買い物リスト共有機能
 - [ ] スマホアプリUI開発
