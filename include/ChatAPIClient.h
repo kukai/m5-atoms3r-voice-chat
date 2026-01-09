@@ -13,6 +13,13 @@
 #include <HTTPClient.h>
 #include <vector>
 #include <functional>
+#include "PSRAMAllocator.h"
+
+// Chat message structure for conversation history
+struct ChatMessage {
+  String role;          // "user" or "assistant"
+  String content;       // Message content
+};
 
 // Chat API response structure
 struct ChatResponse {
@@ -53,14 +60,18 @@ public:
   // Get last error message
   String getLastError() const { return lastError; }
 
+  // Get conversation history size
+  size_t getHistorySize() const { return conversationHistory.size(); }
+
 private:
   String apiKey;
   String systemPrompt;
   String lastError;
   WiFiClientSecure secureClient;
 
-  // Conversation history (simple: last user message only for now)
-  String lastUserMessage;
+  // Conversation history (max 10 turns = 20 messages) stored in PSRAM
+  std::vector<ChatMessage, PSRAMAllocator<ChatMessage>> conversationHistory;
+  static const size_t MAX_HISTORY_SIZE = 20;  // 10 user + 10 assistant messages
 
   // Chat API endpoint
   static const char* CHAT_API_URL;
@@ -74,6 +85,9 @@ private:
   // Helper: Process SSE line from streaming response
   // Returns: content from delta, or empty string if none
   String processSSELine(const String& line, bool& isComplete, bool& hasError);
+
+  // Helper: Add message to conversation history with FIFO management
+  void addToHistory(const String& role, const String& content);
 };
 
 // Global ChatAPIClient instance

@@ -5,7 +5,7 @@
  */
 
 #include "AquesTalkTTS.h"
-#include <M5EchoBase.h>
+#include <M5Unified.h>
 #include <string.h>  // for memcpy
 
 // Include dictionary data
@@ -39,8 +39,7 @@ extern "C" size_t aqdic_read(size_t pos, size_t size, void *buf) {
 AquesTalkTTS TTS;
 
 AquesTalkTTS::AquesTalkTTS()
-  : echoBase(nullptr)
-  , initialized(false)
+  : initialized(false)
   , kanjiInitialized(false)
   , ttsWorkBuffer(nullptr)
   , k2rWorkBuffer(nullptr) {
@@ -50,18 +49,11 @@ AquesTalkTTS::~AquesTalkTTS() {
   releaseK();
 }
 
-int AquesTalkTTS::createK(M5EchoBase* echobase) {
+int AquesTalkTTS::createK() {
   if (initialized) {
     Serial.println("[TTS] Already initialized");
     return 0;
   }
-
-  if (echobase == nullptr) {
-    Serial.println("[TTS ERROR] M5EchoBase instance is null");
-    return -1;
-  }
-
-  this->echoBase = echobase;
 
   // Allocate work buffer for TTS engine
   ttsWorkBuffer = (uint32_t*)malloc(TTS_WORK_BUFFER_SIZE * sizeof(uint32_t));
@@ -201,9 +193,13 @@ int AquesTalkTTS::playK(const char* text, int speed) {
                 audioData[outIdx++] = low;
                 audioData[outIdx++] = high;
               }
-              echoBase->setMute(false);
-              delay(10);
-              echoBase->play(audioData, audioSize);
+              // Play error beep with M5Unified API
+              M5.Speaker.playRaw((const int16_t*)audioData,
+                                 audioSize / sizeof(int16_t),
+                                 16000,  // 16kHz
+                                 true,   // stereo
+                                 1,      // repeat once
+                                 0);     // channel 0
               delay(100);
               free(audioData);
             }
@@ -285,11 +281,7 @@ int AquesTalkTTS::playK(const char* text, int speed) {
   // Play audio using M5EchoBase
   Serial.println("[TTS] Playing audio...");
 
-  if (echoBase == nullptr) {
-    Serial.println("[TTS ERROR] M5EchoBase instance is null");
-    free(audioBuffer);
-    return -1;
-  }
+  // Audio will be played using M5Unified Speaker API
 
   // Upsample 8kHz mono to 16kHz stereo
   // AquesTalk outputs 8kHz, M5EchoBase configured for 16kHz stereo
@@ -326,11 +318,18 @@ int AquesTalkTTS::playK(const char* text, int speed) {
     audioData[outIdx++] = high;  // R high
   }
 
-  // Switch to speaker mode and play audio
-  echoBase->setMute(false);
-  delay(10);  // Wait for mode switch
-  echoBase->play(audioData, audioSize);
-  delay(100);  // Wait for playback to stabilize
+  // Play audio with M5Unified API
+  Serial.println("[TTS] Playing audio with M5.Speaker.playRaw()...");
+  M5.Speaker.playRaw((const int16_t*)audioData,
+                     audioSize / sizeof(int16_t),  // Convert bytes to sample count
+                     16000,  // 16kHz sample rate
+                     true,   // stereo
+                     1,      // repeat once
+                     0);     // channel 0
+
+  // Wait for playback to complete (estimate: samples / sample_rate)
+  int durationMs = (upsampledSamples * 1000) / 16000;
+  delay(durationMs + 100);
 
   free(audioData);
   free(audioBuffer);

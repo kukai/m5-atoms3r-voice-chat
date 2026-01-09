@@ -22,13 +22,15 @@ const char* ChatAPIClient::DEFAULT_SYSTEM_PROMPT =
 ChatAPIClient::ChatAPIClient()
   : apiKey("")
   , systemPrompt(DEFAULT_SYSTEM_PROMPT)
-  , lastError("")
-  , lastUserMessage("") {
+  , lastError("") {
   // Configure secure client to skip certificate verification
   secureClient.setInsecure();
 
   // TCP optimization: disable Nagle's algorithm for lower latency
   secureClient.setNoDelay(true);
+
+  // Note: Don't reserve PSRAM vector - it can cause issues during early init
+  // conversationHistory will grow dynamically as needed
 }
 
 ChatAPIClient::~ChatAPIClient() {
@@ -45,13 +47,27 @@ void ChatAPIClient::setSystemPrompt(const char* prompt) {
 }
 
 void ChatAPIClient::clearHistory() {
-  lastUserMessage = "";
+  conversationHistory.clear();
   Serial.println("[CHAT] Conversation history cleared");
 }
 
+void ChatAPIClient::addToHistory(const String& role, const String& content) {
+  // FIFO management: remove oldest pair (2 messages) if at max capacity
+  if (conversationHistory.size() >= MAX_HISTORY_SIZE) {
+    Serial.println("[CHAT] History at max capacity, removing oldest 2 messages");
+    conversationHistory.erase(conversationHistory.begin(), conversationHistory.begin() + 2);
+  }
+
+  // Add new message to history
+  conversationHistory.push_back({role, content});
+
+  Serial.printf("[CHAT] History updated: %d messages, SRAM: %d bytes, PSRAM: %d bytes\n",
+                conversationHistory.size(), ESP.getFreeHeap(), ESP.getFreePsram());
+}
+
 String ChatAPIClient::createRequestBody(const String& userMessage, bool streaming) {
-  // Create JSON request body
-  DynamicJsonDocument doc(2048);
+  // Create JSON request body (increased size for conversation history)
+  DynamicJsonDocument doc(4096);
 
   doc["model"] = "gpt-4o-mini";
   doc["temperature"] = 0.7;
@@ -64,12 +80,19 @@ String ChatAPIClient::createRequestBody(const String& userMessage, bool streamin
 
   JsonArray messages = doc.createNestedArray("messages");
 
-  // System prompt
+  // 1. System prompt (always first)
   JsonObject systemMsg = messages.createNestedObject();
   systemMsg["role"] = "system";
   systemMsg["content"] = systemPrompt;
 
-  // User message
+  // 2. Conversation history (in chronological order)
+  for (const auto& msg : conversationHistory) {
+    JsonObject historyMsg = messages.createNestedObject();
+    historyMsg["role"] = msg.role;
+    historyMsg["content"] = msg.content;
+  }
+
+  // 3. Current user message
   JsonObject userMsg = messages.createNestedObject();
   userMsg["role"] = "user";
   userMsg["content"] = userMessage;
@@ -148,8 +171,9 @@ ChatResponse ChatAPIClient::chat(const String& userMessage) {
         Serial.println("[CHAT] ✓ Response received");
         Serial.printf("[CHAT] AI: %s\n", response.message.c_str());
 
-        // Update history
-        lastUserMessage = userMessage;
+        // Add to conversation history
+        addToHistory("user", userMessage);
+        addToHistory("assistant", response.message);
       } else {
         Serial.println("[CHAT] ✗ Empty response");
         lastError = "Empty response";
@@ -343,8 +367,9 @@ ChatResponse ChatAPIClient::chatStreaming(const String& userMessage, StreamChunk
       Serial.println("[CHAT] ✓ Streaming response received");
       Serial.printf("[CHAT] AI: %s\n", response.message.c_str());
 
-      // Update history
-      lastUserMessage = userMessage;
+      // Add to conversation history
+      addToHistory("user", userMessage);
+      addToHistory("assistant", fullMessage);
     } else {
       Serial.println("[CHAT] ✗ Empty streaming response");
       lastError = "Empty response";

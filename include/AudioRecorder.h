@@ -1,10 +1,10 @@
 /*
  * AudioRecorder.h
  *
- * Audio recording wrapper for M5Stack ATOMIC Echo Base
+ * Audio recording wrapper for M5Stack devices with M5Unified
  * Handles microphone input, buffering, and PCM data management
  *
- * Required: M5EchoBase library
+ * Required: M5Unified library
  */
 
 #ifndef AUDIO_RECORDER_H
@@ -12,21 +12,18 @@
 
 #include <Arduino.h>
 #include <vector>
-
-// Forward declaration
-class M5EchoBase;
+#include "PSRAMAllocator.h"
 
 class AudioRecorder {
 public:
   AudioRecorder();
   ~AudioRecorder();
 
-  // Initialize audio recorder with M5EchoBase instance
-  // echobase: Pointer to M5EchoBase instance
+  // Initialize audio recorder with M5Unified
   // sampleRate: Recording sample rate in Hz (default: 16000 for Whisper API)
   // maxDurationSec: Maximum recording duration in seconds (default: 5)
   // Returns: true on success, false otherwise
-  bool begin(M5EchoBase* echobase, uint32_t sampleRate = 16000, uint8_t maxDurationSec = 5);
+  bool begin(uint32_t sampleRate = 16000, uint8_t maxDurationSec = 5);
 
   // Start recording (non-blocking, call record() in loop to capture audio)
   // Returns: true on success, false otherwise
@@ -95,7 +92,6 @@ public:
   bool isVADEnabled() const { return vadEnabled; }
 
 private:
-  M5EchoBase* echoBase;
   bool initialized;
   bool recording;
   uint32_t sampleRate;
@@ -103,8 +99,8 @@ private:
   size_t maxSamples;
   unsigned long recordingStartTime;
 
-  std::vector<int16_t> audioBuffer;
-  std::vector<uint8_t> rawBuffer;  // Temporary buffer for M5EchoBase.record()
+  // Audio buffer stored in PSRAM to preserve SRAM
+  std::vector<int16_t, PSRAMAllocator<int16_t>> audioBuffer;
 
   // VAD parameters
   bool vadEnabled;

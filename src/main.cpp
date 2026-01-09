@@ -1,8 +1,11 @@
 /*
- * M5 AtomS3R AI Talk Device - Main Application
+ * M5 Atom Echo S3R - AI Voice Chat Assistant
  *
+ * Hardware: M5Stack Atom Echo S3R (all-in-one device with integrated speaker/mic)
  * Phase 1B+: Deepgram WebSocket STT + OpenAI Streaming Chat
  * Real-time speech-to-text with incremental TTS playback
+ *
+ * Note: This code also works on AtomS3R + Atomic Echo Base configuration
  */
 
 #include <M5Unified.h>
@@ -10,11 +13,10 @@
 #include "DeepgramAPIClient.h"
 #include "ChatAPIClient.h"
 #include "AquesTalkTTS.h"
-#include <M5EchoBase.h>
 #include "AudioRecorder.h"
 
-// M5EchoBase instance for ATOMIC Echo Base
-M5EchoBase echoBase(I2S_NUM_0);
+// Note: Atom Echo S3R uses M5Unified's built-in Speaker/Mic support
+// No need for M5EchoBase library
 
 // Configuration - try to include config.h, otherwise use defaults
 #if __has_include("config.h")
@@ -56,6 +58,27 @@ enum AppState {
 AppState currentState = STATE_INIT;
 String errorMessage = "";
 
+// Replay feature - store last AI response
+String lastAIResponse = "";
+
+// Button state management
+unsigned long buttonPressStartTime = 0;
+unsigned long lastClickTime = 0;
+const unsigned long LONG_PRESS_DURATION = 500;  // 500ms to distinguish long press from click
+const unsigned long MULTI_CLICK_INTERVAL = 500;  // 500ms for multi-click detection
+bool isButtonPressed = false;
+int clickCount = 0;  // Track number of clicks
+
+// Volume control
+enum VolumeLevel {
+  VOLUME_LOW = 0,
+  VOLUME_MEDIUM = 1,
+  VOLUME_HIGH = 2
+};
+const int VOLUME_VALUES[] = {30, 50, 80};  // Low, Medium, High
+const char* VOLUME_NAMES[] = {"小", "中", "大"};
+VolumeLevel currentVolumeLevel = VOLUME_MEDIUM;  // Start with medium
+
 // LED colors for different states
 const uint32_t COLOR_IDLE = 0x001000;      // Green
 const uint32_t COLOR_RECORDING = 0x100000; // Red
@@ -74,41 +97,41 @@ void handleStateSpeaking();
 void handleStateError();
 void playBeep(uint16_t freq, uint16_t duration);
 void playProcessingBeep();
+void changeVolume();
 
 void setup() {
   // M5Stack configuration
-  M5.begin();
+  auto cfg = M5.config();
+
+  #ifdef HARDWARE_ATOM_S3R_ECHOBASE
+    cfg.external_speaker.atomic_echo = true;  // Echo Baseサポート
+  #endif
+
+  M5.begin(cfg);
 
   // Serial initialization
   Serial.begin(115200);
   delay(100);
 
   Serial.println("========================================");
-  Serial.println("  M5 AtomS3R AI Talk Device");
-  Serial.println("  Phase 1A+: Whisper + GPT-4o-mini");
+  #ifdef HARDWARE_ATOM_S3R_ECHOBASE
+    Serial.println("  M5 Atom S3R + Atomic Echo Base");
+    Serial.println("  Voice Chat with Conversation History");
+  #else
+    Serial.println("  M5 Atom Echo S3R Voice Chat");
+    Serial.println("  Voice Chat with Conversation History");
+  #endif
+  Serial.println("  Phase 1B+: Deepgram + GPT-4o-mini");
   Serial.println("========================================");
   Serial.println();
 
-  // Initialize M5EchoBase with AtomS3R pinmap
-  echoBase.init(RECORDING_SAMPLE_RATE /*Sample Rate*/,
-                38 /*I2C SDA*/, 39 /*I2C SCL*/,
-                7 /*I2S DIN*/, 6 /*I2S WS*/, 5 /*I2S DOUT*/,
-                8 /*I2S BCK*/, Wire);
+  // Initialize Speaker (M5Unified auto-configures for Atom Echo S3R)
+  M5.Speaker.begin();
+  M5.Speaker.setVolume(SPEAKER_VOLUME);  // 0-255 (config.h: 0-100 is mapped to 0-255)
+  Serial.printf("[INIT] Speaker initialized, volume: %d\n", SPEAKER_VOLUME);
 
-  echoBase.setSpeakerVolume(SPEAKER_VOLUME);
-  echoBase.setMicGain(ES8311_MIC_GAIN_6DB);
-  Serial.printf("[INIT] EchoBase initialized, volume: %d\n", SPEAKER_VOLUME);
-
-  // Play startup beep (ascending pattern)
-  playBeep(523, 250);  // C5
-  delay(100);
-  playBeep(659, 250);  // E5
-  delay(100);
-  playBeep(784, 300);  // G5
-
-  // Display initialization
-  M5.Display.setTextSize(1);
-  displayMessage("Starting...");
+  // Note: Atom Echo S3R has no display, but code is compatible with AtomS3R if display exists
+  // Display functions will safely no-op if display is not present
 
   currentState = STATE_INIT;
 }
@@ -148,13 +171,9 @@ void loop() {
 void handleStateInit() {
   Serial.println("[INIT] Initializing components...");
 
-  // Play initialization start beep
-  playBeep(1047, 250);  // C6 - high pitch to distinguish from other beeps
-  delay(100);
-
   // Initialize TTS
   Serial.println("[INIT] Initializing TTS...");
-  int ttsResult = TTS.createK(&echoBase);
+  int ttsResult = TTS.createK();
   if (ttsResult != 0) {
     Serial.printf("[INIT] ERROR: TTS initialization failed: %d\n", ttsResult);
     errorMessage = "TTS初期化失敗";
@@ -202,12 +221,12 @@ void handleStateInit() {
   delay(100);
   playBeep(1320, 250);
 
-  // Speak greeting
-  TTS.playK("準備完了。ボタンを押してください", TTS_SPEED);
+  // Speak greeting with usage instructions
+  TTS.playK("準備完了。ボタンを押したまま話しかけてください", TTS_SPEED);
 
-  // Initialize Audio Recorder with M5EchoBase
+  // Initialize Audio Recorder with M5Unified
   Serial.println("[INIT] Initializing audio recorder...");
-  if (!Recorder.begin(&echoBase, RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
+  if (!Recorder.begin(RECORDING_SAMPLE_RATE, MAX_RECORDING_DURATION)) {
     Serial.println("[INIT] ERROR: Audio recorder initialization failed");
     errorMessage = "録音機能初期化失敗";
     currentState = STATE_ERROR;
@@ -232,21 +251,127 @@ void handleStateInit() {
 }
 
 void handleStateIdle() {
-  // Wait for button press
-  if (M5.BtnA.wasPressed()) {
-    Serial.println("[IDLE] Button pressed, starting recording");
+  // Check for click timeout - execute action when interval expires
+  if (clickCount > 0 && millis() - lastClickTime > MULTI_CLICK_INTERVAL) {
+    // Timeout reached - execute action based on click count
+    Serial.printf("[BUTTON] %d click(s) detected (timeout)\n", clickCount);
 
-    displayMessage("Recording...");
-    setLED(COLOR_RECORDING);
-    playBeep(880, 250);
+    if (clickCount == 1) {
+      // Single click - Replay
+      Serial.println("[IDLE] Single click - replaying last response");
 
-    // Start non-blocking recording
-    if (Recorder.startRecording()) {
-      currentState = STATE_RECORDING;
-    } else {
-      Serial.println("[IDLE] ERROR: Failed to start recording");
-      errorMessage = "録音開始失敗";
-      currentState = STATE_ERROR;
+      // Stop any current playback (allows interrupting speech)
+      M5.Speaker.stop();
+
+      if (lastAIResponse.length() > 0) {
+        displayMessage("Replaying...");
+        setLED(COLOR_SPEAKING);
+        playBeep(1320, 150);  // Higher pitch beep for replay
+
+        Serial.printf("[REPLAY] Speaking: %s\n", lastAIResponse.c_str());
+        TTS.playK(lastAIResponse.c_str(), TTS_SPEED);
+
+        displayMessage("Ready", "Press Btn");
+        setLED(COLOR_IDLE);
+      } else {
+        Serial.println("[REPLAY] No previous response to replay");
+        playBeep(220, 150);  // Error beep
+        delay(50);
+        playBeep(220, 150);
+      }
+    } else if (clickCount == 2) {
+      // Double-click - Volume change
+      Serial.println("[IDLE] Double-click - changing volume");
+
+      displayMessage("Volume");
+      setLED(COLOR_SPEAKING);
+
+      changeVolume();
+
+      displayMessage("Ready", "Press Btn");
+      setLED(COLOR_IDLE);
+    } else if (clickCount >= 3) {
+      // Triple-click - Clear conversation history
+      Serial.println("[IDLE] Triple-click - clearing conversation history");
+
+      displayMessage("Clearing...");
+      setLED(COLOR_PROCESSING);
+
+      // Play confirmation beep pattern
+      playBeep(1760, 100);
+      delay(50);
+      playBeep(1320, 100);
+      delay(50);
+      playBeep(880, 100);
+
+      ChatClient.clearHistory();
+      TTS.playK("会話履歴をクリアしました", TTS_SPEED);
+
+      displayMessage("Ready", "Press Btn");
+      setLED(COLOR_IDLE);
+    }
+
+    // Reset click counter
+    clickCount = 0;
+  }
+
+  // Button press detection - start timing
+  if (M5.BtnA.wasPressed() && !isButtonPressed) {
+    isButtonPressed = true;
+    buttonPressStartTime = millis();
+    Serial.println("[BUTTON] Button pressed, waiting to detect click/long-press");
+  }
+
+  // Button release detection - determine click or long-press
+  if (M5.BtnA.wasReleased() && isButtonPressed) {
+    unsigned long currentTime = millis();
+    unsigned long pressDuration = currentTime - buttonPressStartTime;
+    isButtonPressed = false;
+
+    Serial.printf("[BUTTON] Button released after %lu ms\n", pressDuration);
+
+    if (pressDuration < LONG_PRESS_DURATION) {
+      // Short press - increment click counter
+      unsigned long timeSinceLastClick = currentTime - lastClickTime;
+
+      if (lastClickTime == 0 || timeSinceLastClick < MULTI_CLICK_INTERVAL) {
+        // Within multi-click window
+        clickCount++;
+        lastClickTime = currentTime;
+        Serial.printf("[BUTTON] Click registered, count: %d\n", clickCount);
+      } else {
+        // Timeout expired, start new click sequence
+        clickCount = 1;
+        lastClickTime = currentTime;
+        Serial.println("[BUTTON] New click sequence started");
+      }
+    }
+    // Long press handled below in real-time
+  }
+
+  // Long press detection - start recording immediately when threshold reached
+  if (isButtonPressed && M5.BtnA.isPressed()) {
+    unsigned long pressDuration = millis() - buttonPressStartTime;
+
+    if (pressDuration >= LONG_PRESS_DURATION) {
+      // Long press detected - start recording
+      Serial.println("[IDLE] Long press detected - starting recording");
+
+      isButtonPressed = false;  // Reset flag
+      clickCount = 0;  // Reset click counter
+
+      displayMessage("Recording...");
+      setLED(COLOR_RECORDING);
+      playBeep(880, 250);
+
+      // Start non-blocking recording with VAD
+      if (Recorder.startRecording()) {
+        currentState = STATE_RECORDING;
+      } else {
+        Serial.println("[IDLE] ERROR: Failed to start recording");
+        errorMessage = "録音開始失敗";
+        currentState = STATE_ERROR;
+      }
     }
   }
 }
@@ -258,6 +383,10 @@ void handleStateRecording() {
 
     if (!continueRecording) {
       // Recording stopped (by max duration or VAD)
+      // Recorder.stopRecording() has already restarted the speaker
+      // Restore volume setting to current level
+      M5.Speaker.setVolume(VOLUME_VALUES[currentVolumeLevel]);
+
       playBeep(440, 250);
       delay(50);
       playBeep(440, 250);
@@ -298,11 +427,6 @@ void handleStateProcessing() {
     Serial.println("[PROCESSING] Processing audio...");
     displayMessage("Processing...");
     setLED(COLOR_PROCESSING);
-
-    // Play processing start beep (two quick beeps)
-    playBeep(1047, 100);  // C6
-    delay(80);
-    playBeep(1047, 100);  // C6
 
     processingStarted = true;
     lastBeepTime = millis();
@@ -404,13 +528,6 @@ void handleStateProcessing() {
       Serial.println("[PROCESSING] ✓ Transcription successful");
       Serial.printf("[PROCESSING] Transcribed text: %s\n", transcribedText.c_str());
 
-      // Play different beep pattern for Chat API (three short beeps - higher pitch)
-      playBeep(1319, 80);  // E6
-      delay(60);
-      playBeep(1319, 80);  // E6
-      delay(60);
-      playBeep(1319, 80);  // E6
-
       // Get AI response using GPT-4o-mini STREAMING
       Serial.println("[PROCESSING] Generating AI response (streaming)...");
       displayMessage("Speaking...");
@@ -465,6 +582,10 @@ void handleStateProcessing() {
       if (chatResponse.success && chatResponse.message.length() > 0) {
         Serial.println("[PROCESSING] ✓ AI streaming response completed");
         Serial.printf("[PROCESSING] Full AI response: %s\n", chatResponse.message.c_str());
+
+        // Save response for replay feature
+        lastAIResponse = chatResponse.message;
+        Serial.println("[REPLAY] Last AI response saved for replay");
 
         // Return to idle
         displayMessage("Ready", "Press Btn");
@@ -591,44 +712,13 @@ void displayMessage(const char* line1, const char* line2) {
 void playBeep(uint16_t freq, uint16_t duration) {
   Serial.printf("[BEEP] Generating %d Hz tone for %d ms\n", freq, duration);
 
-  // Generate simple sine wave tone
-  const uint32_t sampleRate = 16000;  // Match M5EchoBase sample rate
-  const size_t numSamples = (sampleRate * duration) / 1000;
-  const size_t bufferSize = numSamples * 4;  // 2 bytes per sample * 2 channels (stereo)
+  // Use M5.Speaker.tone() for simple beeps - much simpler than raw audio generation
+  M5.Speaker.tone(freq, duration, 0);
 
-  Serial.printf("[BEEP] Buffer: %d samples, %d bytes\n", numSamples, bufferSize);
-
-  uint8_t* toneBuffer = (uint8_t*)malloc(bufferSize);
-  if (!toneBuffer) {
-    Serial.println("[BEEP] Failed to allocate tone buffer");
-    return;
-  }
-
-  // Generate sine wave (stereo format for M5EchoBase)
-  const float amplitude = 24000.0f;  // ~75% volume
-  for (size_t i = 0; i < numSamples; i++) {
-    float t = (float)i / sampleRate;
-    int16_t sample = (int16_t)(amplitude * sin(2.0f * PI * freq * t));
-
-    // Left channel
-    toneBuffer[i * 4] = sample & 0xFF;
-    toneBuffer[i * 4 + 1] = (sample >> 8) & 0xFF;
-    // Right channel (duplicate)
-    toneBuffer[i * 4 + 2] = sample & 0xFF;
-    toneBuffer[i * 4 + 3] = (sample >> 8) & 0xFF;
-  }
-
-  // Switch to speaker mode and play tone
-  Serial.println("[BEEP] Switching to speaker mode...");
-  echoBase.setMute(false);
-  delay(10);  // Wait for mode switch
-
-  Serial.println("[BEEP] Playing tone...");
-  echoBase.play(toneBuffer, bufferSize);
-  delay(100);  // Wait for playback to stabilize
+  // Wait for playback to complete
+  delay(duration + 50);
 
   Serial.println("[BEEP] Done");
-  free(toneBuffer);
 }
 
 void playProcessingBeep() {
@@ -636,4 +726,28 @@ void playProcessingBeep() {
   playBeep(988, 150);   // B5
   delay(50);
   playBeep(1175, 150);  // D6
+}
+
+void changeVolume() {
+  // Stop any current playback (interrupts previous volume announcement)
+  M5.Speaker.stop();
+
+  // Cycle through volume levels: Medium -> High -> Low -> Medium
+  currentVolumeLevel = (VolumeLevel)((currentVolumeLevel + 1) % 3);
+
+  int newVolume = VOLUME_VALUES[currentVolumeLevel];
+  M5.Speaker.setVolume(newVolume);
+
+  Serial.printf("[VOLUME] Changed to %s (%d)\n", VOLUME_NAMES[currentVolumeLevel], newVolume);
+
+  // Play confirmation beep at new volume
+  playBeep(1760, 100);
+  delay(50);
+  playBeep(1760, 100);
+  delay(50);
+  playBeep(1760, 100);
+
+  // Speak volume level
+  String volumeMessage = String("音量") + VOLUME_NAMES[currentVolumeLevel];
+  TTS.playK(volumeMessage.c_str(), TTS_SPEED);
 }
