@@ -135,7 +135,8 @@ void DeepgramAPIClient::onMessage(WebsocketsMessage message) {
     Serial.printf("[DEEPGRAM] Received message: %s\n", message.data().c_str());
 
     // Parse JSON response
-    StaticJsonDocument<2048> doc;
+    // Note: Increased buffer size to handle Deepgram responses with word timings
+    StaticJsonDocument<4096> doc;
     DeserializationError error = deserializeJson(doc, message.data());
 
     if (error) {
