@@ -236,8 +236,18 @@ void handleStateInit() {
 
   // Enable VAD (Voice Activity Detection)
   Recorder.enableVAD(true);
-  Recorder.setVADParams(150.0f, 2000);  // RMS threshold: 150 (lower = more sensitive), silence duration: 2000ms
-  Serial.println("[INIT] ✓ VAD enabled (RMS threshold: 150, silence: 2000ms)");
+
+  // Set VAD parameters based on hardware
+  #ifdef HARDWARE_ATOM_S3R_ECHOBASE
+    // Atomic Echo Base has different microphone characteristics
+    // Lower threshold needed due to different sensitivity
+    Recorder.setVADParams(60.0f, 2000);  // RMS threshold: 60, silence duration: 2000ms
+    Serial.println("[INIT] ✓ VAD enabled (RMS threshold: 60 for Echo Base, silence: 2000ms)");
+  #else
+    // Atom Echo S3R (integrated MEMs microphone)
+    Recorder.setVADParams(150.0f, 2000);  // RMS threshold: 150, silence duration: 2000ms
+    Serial.println("[INIT] ✓ VAD enabled (RMS threshold: 150 for Echo S3R, silence: 2000ms)");
+  #endif
 
   // Initialization complete
   Serial.println();
