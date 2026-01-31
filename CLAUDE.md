@@ -6,15 +6,15 @@ This file provides guidance to Claude Code when working with this M5Stack AtomS3
 
 **M5Stack AtomS3R AI Talk Device** - A standalone voice interaction device using on-device TTS and cloud STT.
 
-**Current Status: Phase 1B+ - Optimized Streaming Conversation Device**
+**Current Status: v1.3.0 - Optimized Streaming Conversation Device**
 - Complete conversation loop: Recording (VAD) → Deepgram STT → GPT-4o-mini Streaming → AquesTalk TTS
 - On-device implementation (no backend server required)
 - Production-ready AI talk device with streaming optimization
 - Base platform for future AI agent extensions
 
-## Current Development Phase
+## Current Development Status
 
-**Phase 1B+: Deepgram WebSocket STT + VAD - ✅ COMPLETED (2026-01-02)**
+**v1.3.0: Deepgram WebSocket STT + VAD - ✅ COMPLETED (2026-01-02)**
 - ✅ VAD (Voice Activity Detection) implementation
 - ✅ Non-blocking recording (10ms chunks)
 - ✅ Recording duration extended (5s → 10s max, auto-stop with VAD)
@@ -27,18 +27,18 @@ This file provides guidance to Claude Code when working with this M5Stack AtomS3
   - STT: 12.8 seconds (28% faster than Whisper)
   - Recognition accuracy: 98-100% confidence (Deepgram Nova-2)
   - Chat first token: 2.0 seconds
-  - **Time to first speech: 15.7 seconds** (37% faster than Phase 1A+)
+  - **Time to first speech: 15.7 seconds** (37% faster than previous version)
   - Streaming completion: 19.1 seconds
   - Cost: ~$0.0007/interaction (~0.1円)
 - Architecture: ATOM S3R → Deepgram WebSocket → GPT-4o-mini Streaming → Local TTS playback
 
-**Phase 1B: Chat Streaming Optimization - ✅ COMPLETED (2026-01-01)**
+**v1.2.0: Chat Streaming Optimization - ✅ COMPLETED (2026-01-01)**
 - ✅ OpenAI Streaming API integration (SSE)
 - ✅ Incremental TTS playback (sentence-by-sentence)
 - ✅ Response speed improvement (25s → ~13s)
 - Architecture: ATOM S3R → Whisper API → GPT-4o-mini Streaming → Local TTS playback
 
-**Phase 1A+: Complete AI Conversation Device - ✅ COMPLETED (2024-12-22)**
+**v1.1.0: Complete AI Conversation Device - ✅ COMPLETED (2024-12-22)**
 - ✅ WiFi connectivity
 - ✅ Audio recording (M5EchoBase, 16kHz mono)
 - ✅ AquesTalk TTS (Japanese text support)
@@ -53,11 +53,11 @@ This file provides guidance to Claude Code when working with this M5Stack AtomS3
   - Cost: ~$0.0007/interaction (~0.1円)
 - Architecture: ATOM S3R → Whisper API → GPT-4o-mini → Local TTS playback
 
-**Completed: Phase 1A - Direct Whisper API Integration**
+**v1.0.1: Direct Whisper API Integration - ✅ COMPLETED**
 - Echo mode implementation (STT → TTS playback)
 - Verified Whisper API integration
 
-**Completed: Day 1 - AquesTalk-ESP32 TTS Verification**
+**v1.0.0: AquesTalk-ESP32 TTS Verification - ✅ COMPLETED**
 - Successfully verified AquesTalk-ESP32 on AtomS3R with full Japanese text support
 - Test results: 3/3 successful runs (100% success rate)
 - Features: Roman phonetic mode + Kanji/Hiragana direct input
@@ -90,7 +90,7 @@ pio clean
 - **Platform**: PlatformIO + Arduino framework
 - **Partition**: Custom 4MB app partition (`max_app_4MB.csv`)
 
-### Current Implementation (Phase 1B+)
+### Current Implementation
 
 **Purpose**: Standalone AI conversation device with streaming optimization and VAD
 
@@ -116,7 +116,7 @@ pio clean
 
 ### Key Components
 
-**WhisperAPIClient** (Phase 1A):
+**WhisperAPIClient** (Legacy, replaced by Deepgram):
 - Location: `src/WhisperAPIClient.cpp`, `include/WhisperAPIClient.h`
 - **Purpose**: Direct OpenAI Whisper API integration for speech-to-text
 - **API**: https://api.openai.com/v1/audio/transcriptions
@@ -133,7 +133,7 @@ pio clean
 - **Timeout**: 30 seconds (Whisper API can be slow)
 - **Memory**: Multipart body created in PSRAM, cleared after request
 
-**ChatAPIClient** (Phase 1A+):
+**ChatAPIClient**:
 - Location: `src/ChatAPIClient.cpp`, `include/ChatAPIClient.h`
 - **Purpose**: Direct OpenAI GPT-4o-mini API integration for conversation
 - **API**: https://api.openai.com/v1/chat/completions
@@ -181,12 +181,12 @@ pio clean
 ```
 m5-atoms3r-shopping-list/
 ├── src/
-│   ├── main.cpp                # Main application (Phase 1A+)
+│   ├── main.cpp                # Main application
 │   ├── WhisperAPIClient.cpp    # Whisper API client (STT)
 │   ├── ChatAPIClient.cpp       # Chat API client (GPT-4o-mini)
 │   ├── AquesTalkTTS.cpp        # TTS wrapper implementation
 │   ├── AudioRecorder.cpp       # Recording wrapper
-│   └── VoiceAPIClient.cpp      # (Legacy, for Phase 1B migration)
+│   └── VoiceAPIClient.cpp      # (Legacy)
 ├── include/
 │   ├── WhisperAPIClient.h      # Whisper API header
 │   ├── ChatAPIClient.h         # Chat API header
@@ -207,7 +207,7 @@ m5-atoms3r-shopping-list/
 └── TODO.md                     # Development task list
 ```
 
-## Configuration (Phase 1A+)
+## Configuration
 
 ### config.h Setup
 
@@ -377,14 +377,14 @@ TTS.playK("牛乳を追加しました", 100);    // Full Japanese sentence
 TTS.releaseK();
 ```
 
-## Future Implementation (Phase 1B and Beyond)
+## Future Implementation
 
-**Phase 1B: Backend Migration** (Optional)
-- Migrate Whisper + Chat API calls to centralized backend
+**Backend Migration** (Optional)
+- Migrate API calls to centralized backend
 - Add conversation history management
 - Multi-user support with DynamoDB
 
-**Phase 2: Agent Features**
+**Agent Features**
 - Shopping list management
 - Item addition/removal via voice
 - Shopping list query and retrieval
@@ -436,7 +436,7 @@ pio device monitor --baud 115200
 #### README.md
 **Purpose**: User-facing project overview, setup guide, and usage instructions
 **Update Timing**:
-- [ ] When completing a new Phase (update features, performance metrics)
+- [ ] When completing a new version (update features, performance metrics)
 - [ ] When setup procedures change
 - [ ] When API key requirements change
 **Checklist**:
@@ -450,17 +450,17 @@ pio device monitor --baud 115200
 **Update Timing**:
 - [ ] When adding new classes/components
 - [ ] When development flow changes
-- [ ] When Current Development Phase changes
+- [ ] When Current Development version changes
 **Checklist**:
-- [ ] Update Phase completion status
+- [ ] Update version completion status
 - [ ] Add new components to Key Components section
 - [ ] Update Test Results
 
 #### TODO.md
 **Purpose**: Task management and progress tracking
 **Update Timing**:
-- [ ] When starting a new Phase (add new section)
-- [ ] When completing a Phase (mark complete, record achievements)
+- [ ] When starting a new version (add new section)
+- [ ] When completing a version (mark complete, record achievements)
 - [ ] When implementing optional features
 **Checklist**:
 - [ ] Add ✅ completion marks
@@ -481,7 +481,7 @@ pio device monitor --baud 115200
 #### ARCHITECTURE.md
 **Purpose**: Current system design and implementation details
 **Update Timing**:
-- [ ] When completing a Phase (update to latest design)
+- [ ] When completing a version (update to latest design)
 - [ ] When adding new components
 - [ ] When changing system architecture
 **Checklist**:
@@ -491,11 +491,11 @@ pio device monitor --baud 115200
 - [ ] Update "Last Updated" date
 
 #### CHANGELOG.md
-**Purpose**: Historical record of changes by Phase
+**Purpose**: Historical record of changes by version
 **Update Timing**:
-- [ ] When completing a Phase (add new entry)
+- [ ] When completing a version (add new entry)
 **Checklist**:
-- [ ] Add new Phase section at the top
+- [ ] Add new version section at the top
 - [ ] List Added/Changed/Removed items
 - [ ] Record performance improvements
 - [ ] Record technical insights
@@ -507,11 +507,11 @@ pio device monitor --baud 115200
 
 ### Documentation Update Verification
 - [ ] README.md: Reflect new features and changes
-- [ ] CLAUDE.md: Update Current Development Phase
+- [ ] CLAUDE.md: Update Current Development version
 - [ ] TODO.md: Check completed tasks, record achievements
 - [ ] DECISIONS.md: Record technical decisions (if applicable)
-- [ ] ARCHITECTURE.md: Update to latest design (if Phase completed)
-- [ ] CHANGELOG.md: Add Phase entry (if Phase completed)
+- [ ] ARCHITECTURE.md: Update to latest design (if version completed)
+- [ ] CHANGELOG.md: Add version entry (if version completed)
 
 ### Code Changes Verification
 - [ ] Build successful
@@ -533,7 +533,7 @@ After consolidation, the project has **6 core markdown files**:
 3. **TODO.md** - Task management (current work, future plans)
 4. **DECISIONS.md** - Decision log (why we chose X over Y)
 5. **ARCHITECTURE.md** - Current system design (latest implementation)
-6. **CHANGELOG.md** - Historical changes (what changed in each Phase)
+6. **CHANGELOG.md** - Historical changes (what changed in each version)
 
 All files are kept at project root for visibility and ease of access.
 
@@ -543,4 +543,4 @@ All files are kept at project root for visibility and ease of access.
 1. Planning → Update **TODO.md** (add tasks)
 2. Design decision → Update **DECISIONS.md** (record reasoning)
 3. Implementation → Update **CLAUDE.md** (new components)
-4. Phase completion → Update **ARCHITECTURE.md** (latest design), **CHANGELOG.md** (history), **README.md** (user-facing)
+4. version completion → Update **ARCHITECTURE.md** (latest design), **CHANGELOG.md** (history), **README.md** (user-facing)

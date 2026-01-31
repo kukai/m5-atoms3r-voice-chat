@@ -1,10 +1,10 @@
 # Changelog - M5Stack AtomS3R AI Talk Device
 
-このドキュメントは、過去のPhase別の変更履歴を記録します。
+このドキュメントは、機能追加・変更の履歴を記録します。
 
 ---
 
-## [Phase 1B+] - 2026-01-02
+## [v1.3.0] Deepgram WebSocket STT + VAD - 2026-01-02
 
 ### Added
 - **VAD (Voice Activity Detection)**
@@ -42,7 +42,7 @@
 
 ---
 
-## [Phase 1B] - 2026-01-01
+## [v1.2.0] ストリーミング最適化 - 2026-01-01
 
 ### Added
 - **ChatAPIClient streaming support**
@@ -72,7 +72,7 @@
 
 ---
 
-## [Phase 1A+] - 2024-12-22
+## [v1.1.0] オンデバイスSTT + Chat - 2024-12-22
 
 ### Added
 - **ChatAPIClient**
@@ -102,7 +102,7 @@
 
 ---
 
-## [Phase 1A] - 2024-12-20
+## [v1.0.1] Whisper API統合 - 2024-12-20
 
 ### Added
 - **WhisperAPIClient**
@@ -126,7 +126,7 @@
 
 ---
 
-## [Day 1] - 2024-12-18
+## [v1.0.0] 初期リリース - 2024-12-18
 
 ### Added
 - **AquesTalk-ESP32 TTS integration**
@@ -165,17 +165,17 @@
 
 ## Architecture Evolution
 
-### Phase 1A+までの方針
+### オンデバイス実装（v1.0.0〜v1.1.0）
 **バックエンドサーバーを使わず、デバイス単体で完結**
 - 理由: 開発速度優先、サーバー運用コストゼロ
 - 成果: 3日で動作するプロトタイプ完成
 
-### Phase 1Bでのストリーミング化
+### ストリーミング最適化（v1.2.0）
 **OpenAI Streaming API採用**
 - 理由: ユーザー体験向上、追加コストなし
 - 成果: 応答速度48%改善
 
-### Phase 1B+でのSTT最適化
+### Deepgram STT + VAD（v1.3.0）
 **Deepgram WebSocket STT + VAD導入**
 - 理由: さらなる高速化、自然な会話フロー
 - 成果: 総合37%改善、VADで使い勝手向上
@@ -184,20 +184,20 @@
 
 ## Cost Evolution
 
-| Phase | STT | LLM | TTS | Total |
-|-------|-----|-----|-----|-------|
-| Phase 1A+ | $0.0005 (Whisper) | $0.0002 (GPT-4o-mini) | $0 | ~$0.0007 |
-| Phase 1B | $0.0005 (Whisper) | $0.0002 (Streaming) | $0 | ~$0.0007 |
-| Phase 1B+ | $0.0004 (Deepgram) | $0.0002 (Streaming) | $0 | ~$0.0007 |
+| Version | STT | LLM | TTS | Total |
+|---------|-----|-----|-----|-------|
+| v1.1.0 | $0.0005 (Whisper) | $0.0002 (GPT-4o-mini) | $0 | ~$0.0007 |
+| v1.2.0 | $0.0005 (Whisper) | $0.0002 (Streaming) | $0 | ~$0.0007 |
+| v1.3.0 | $0.0004 (Deepgram) | $0.0002 (Streaming) | $0 | ~$0.0007 |
 
-**Note**: Cost remained stable across all phases (~0.1円/interaction)
+**Note**: Cost remained stable across all versions (~0.1円/interaction)
 
 ---
 
 ## Performance Evolution
 
-| Metric | Phase 1A+ | Phase 1B | Phase 1B+ |
-|--------|-----------|----------|-----------|
+| Metric | v1.1.0 | v1.2.0 | v1.3.0 |
+|--------|--------|--------|--------|
 | Recording | 5s (fixed) | 5s (fixed) | ~10s (VAD) |
 | STT | 17.9s | 17.9s | 12.8s |
 | LLM first token | N/A | 2.0s | 2.0s |
@@ -207,4 +207,4 @@
 
 ---
 
-**Last Updated**: 2026-01-02
+**Last Updated**: 2026-01-31

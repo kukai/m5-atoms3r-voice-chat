@@ -2,7 +2,7 @@
 
 このドキュメントは、現在のシステム設計と実装の全体像を記載します。
 
-**Current Status**: Phase 1B+ (2026-01-02)
+**Current Status**: v1.3.0 (2026-01-02)
 
 ---
 
@@ -261,14 +261,14 @@ Recorder.setVADParams(150.0f, 2000);  // RMS: 150, silence: 2000ms
 
 ## パフォーマンス指標
 
-### レイテンシ（Phase 1B+）
+### レイテンシ
 
-| Phase | Time | Notes |
+| 項目 | 時間 | 備考 |
 |-------|------|-------|
 | Recording | ~10s | VAD auto-stop after 2s silence |
 | Deepgram STT | 12.8s | 28% faster than Whisper (17.9s) |
 | GPT-4o-mini first token | 2.0s | Streaming API |
-| **Time to first speech** | **15.7s** | **37% faster than Phase 1A+ (25s)** |
+| **Time to first speech** | **15.7s** | **従来比37%高速化（25s→15.7s）** |
 | Streaming completion | 19.1s | Total LLM generation time |
 
 ### 認識精度
@@ -373,7 +373,7 @@ pio run --target upload --target monitor
 - **シンプルさ**: RMSベース、CPU負荷低
 
 ### なぜStreamingLLM？
-- **UX**: 最初の音声が15.7秒 vs 25秒（Phase 1A+）
+- **UX**: 最初の音声が15.7秒（従来の25秒から短縮）
 - **コスト**: 非Streamingと同じ
 - **実装**: SSEパースは簡単
 
@@ -400,8 +400,8 @@ pio run --target upload --target monitor
 - [ ] 会話履歴（複数ターン対話）
 - [ ] ウェイクワード検出（常時リスニング）
 - [ ] バックエンドサーバー（ユーザー管理、会話ログ）
-- [ ] 買い物リストエージェント機能（Phase 2）
+- [ ] 買い物リストエージェント機能
 
 ---
 
-**Last Updated**: 2026-01-02 (Phase 1B+ completion)
+**Last Updated**: 2026-01-31

@@ -2,32 +2,32 @@
 
 ## 現在のステータス
 
-**Phase 1B+ 完了** - スタンドアロンAI会話デバイスとして動作中
+**完成** - スタンドアロンAI会話デバイスとして動作中
 
 ---
 
-## ✅ 完了したフェーズ
+## ✅ 完了した機能
 
-### Day 1: AquesTalk-ESP32動作確認（完了）
+### AquesTalk-ESP32動作確認（2024-12-12）
 - [x] AquesTalk-ESP32の入手・配置
 - [x] ATOMIC Echo BaseのM5Unified対応確認
 - [x] ローマ字音声記号モードでの動作確認
 - [x] 漢字/ひらがな直接入力対応（辞書組み込み）
 - **成果**: 3/3回成功（100%成功率）
 
-### Phase 1A+: オンデバイスSTT + Chat（完了 2024-12-22）
+### オンデバイスSTT + Chat（2024-12-22）
 - [x] WhisperAPIClient実装（OpenAI Whisper API直接呼び出し）
 - [x] ChatAPIClient実装（GPT-4o-mini統合）
 - [x] 録音 → Whisper STT → GPT-4o-mini Chat → AquesTalk TTS
 - **成果**: 単体動作するAI会話デバイス、コスト約$0.0007/回
 
-### Phase 1B: ストリーミング最適化（完了 2026-01-01）
+### ストリーミング最適化（2026-01-01）
 - [x] OpenAI Streaming API統合（SSE形式）
 - [x] インクリメンタルTTS再生（文単位）
 - [x] TCP最適化（`setNoDelay(true)`）
 - **成果**: 応答速度25秒 → 13秒（48%改善）
 
-### Phase 1B+: Deepgram WebSocket STT + VAD（完了 2026-01-02）
+### Deepgram WebSocket STT + VAD（2026-01-02）
 - [x] VAD（Voice Activity Detection）実装
 - [x] 非ブロッキング録音（10msチャンク）
 - [x] DeepgramAPIClient実装（WebSocket STT）
@@ -84,7 +84,7 @@
 
 - 2024-12-12: 初版作成
 - 2024-12-20: M5EchoBase API移行完了
-- 2024-12-22: Phase 1A+ 完了
-- 2026-01-01: Phase 1B 完了
-- 2026-01-02: Phase 1B+ 完了
+- 2024-12-22: オンデバイスSTT + Chat完了
+- 2026-01-01: ストリーミング最適化完了
+- 2026-01-02: Deepgram WebSocket STT + VAD完了
 - 2026-01-27: ドキュメント整理（公開準備）
