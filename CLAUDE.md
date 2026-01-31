@@ -203,7 +203,6 @@ m5-atoms3r-shopping-list/
 ├── .gitignore
 ├── README.md                   # User documentation
 ├── CLAUDE.md                   # This file (dev guidance)
-├── PROJECT_SPEC.md             # Full project specification
 ├── DECISIONS.md                # Technical decisions log
 └── TODO.md                     # Development task list
 ```
@@ -391,7 +390,7 @@ TTS.releaseK();
 - Shopping list query and retrieval
 - Integration with shopping services
 
-See `PROJECT_SPEC.md` and `TODO.md` for complete roadmap.
+See `TODO.md` for complete roadmap.
 
 ## Debugging Tips
 
