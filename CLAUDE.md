@@ -179,7 +179,7 @@ pio clean
 ### File Structure
 
 ```
-m5-atoms3r-shopping-list/
+m5-atoms3r-voice-chat/
 ├── src/
 │   ├── main.cpp                # Main application
 │   ├── WhisperAPIClient.cpp    # Whisper API client (STT)

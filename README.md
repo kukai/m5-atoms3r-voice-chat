@@ -166,7 +166,7 @@ WebSocketで音声を送信しながら認識結果を受け取れるため、�
 ## プロジェクト構造
 
 ```
-m5-atoms3r-shopping-list/
+m5-atoms3r-voice-chat/
 ├── src/
 │   ├── main.cpp               # メインアプリケーション
 │   ├── AudioRecorder.cpp      # 録音処理
