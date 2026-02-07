@@ -58,7 +58,19 @@ lib/aquestalk-esp32_s/
 
 > **注意**: ESP32-S3用（`libaquestalk_s.a`）を使用してください。ESP32オリジナル用では動作しません。
 
-詳細は `lib/aquestalk-esp32_s/README.md` を参照。
+漢字辞書データ（`aqdic_m_l.h`）はSDK同梱の `aqdic_m.bin` から生成が必要です：
+
+```bash
+xxd -i aqdic_m.bin aqdic_m_l.h
+```
+
+生成後、ファイル1行目を以下に書き換えてください：
+
+```cpp
+alignas(4) static constexpr uint8_t aqdic_m_bin[] = {
+```
+
+詳しい手順は[AquesTalk ESP32実装記事（Zenn）](https://zenn.dev/aoya_uta/articles/44faca65380004)を参照してください。
 
 ### 2. 設定ファイルの作成
 
@@ -205,5 +217,4 @@ MIT License（[LICENSE](LICENSE)参照）
 
 **注意**: AquesTalk-ESP32は商用ライブラリです。
 - 評価版: 「ナ行、マ行」→「ヌ」の制限あり
-- 個人利用: 無料
-- 商用利用: [AQUEST](https://www.a-quest.com/)からライセンス購入が必要
+- 本格利用には[AQUEST](https://www.a-quest.com/)からライセンス購入が必要
