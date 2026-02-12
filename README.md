@@ -98,11 +98,11 @@ pio run --target upload
 pio device monitor
 ```
 
-### 4. ArduinoWebsocketsパッチの適用
+### 4. ArduinoWebsocketsパッチ（自動適用）
 
-初回ビルド後、Deepgram接続のためにライブラリパッチが必要です。
+Deepgram WebSocket接続に必要なライブラリパッチは、ビルド時に自動適用されます。手動での対応は不要です。
 
-詳細は [docs/PATCH_INSTRUCTIONS.md](docs/PATCH_INSTRUCTIONS.md) を参照。
+パッチの詳細や、自動適用が失敗した場合の手動手順は [docs/PATCH_INSTRUCTIONS.md](docs/PATCH_INSTRUCTIONS.md) を参照してください。
 
 ## 使い方
 
@@ -168,7 +168,8 @@ WebSocketで音声を送信しながら認識結果を受け取れるため、�
 - 2.4GHz帯のWiFiを使用（5GHzは非対応）
 
 ### Deepgram接続エラー
-- ArduinoWebsocketsパッチが適用されているか確認（[手順](docs/PATCH_INSTRUCTIONS.md)）
+- ビルドログで`[PATCHED]`または`[OK] already patched`が表示されているか確認
+- `[WARN]`が表示されている場合は手動パッチが必要（[手順](docs/PATCH_INSTRUCTIONS.md)）
 - APIキーが正しいか確認
 
 ### 録音できない
