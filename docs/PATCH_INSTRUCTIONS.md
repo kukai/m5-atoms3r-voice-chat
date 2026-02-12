@@ -1,22 +1,36 @@
 # ArduinoWebsockets ライブラリパッチ手順
 
-ArduinoWebsockets v0.5.4にはESP32でのSSL証明書検証に関するバグがあります。Deepgram WebSocket接続を使用するには、以下のパッチを適用してください。
+ArduinoWebsockets v0.5.4にはESP32でのSSL証明書検証に関するバグがあります。Deepgram WebSocket接続を使用するには、`setInsecure()`メソッドの追加パッチが必要です。
 
-## パッチが必要な理由
+## 自動パッチ（通常はこちら）
 
-ArduinoWebsocketsライブラリは、CA証明書が指定されていない場合でもSSL検証を試み、接続に失敗します。`setInsecure()`メソッドを追加することで、証明書検証をスキップできるようになります。
-
-## パッチ適用手順
-
-### 1. 初回ビルドを実行
+ビルド時に `scripts/patch_websockets.py` が自動実行され、パッチが適用されます。**手動での対応は不要です。**
 
 ```bash
 pio run
 ```
 
-これにより`.pio/libdeps/`ディレクトリにライブラリがダウンロードされます。
+ビルドログに以下のように表示されれば成功です：
 
-### 2. ファイル1: websockets_client.cpp
+```
+Applying ArduinoWebsockets patches...
+  [PATCHED] websockets_client.cpp
+  [PATCHED] esp32_tcp.hpp
+```
+
+2回目以降のビルドでは `[OK] already patched` と表示されます。
+
+`pio pkg update` や `.pio` ディレクトリ削除後も、次回ビルド時に自動で再適用されます。
+
+## 手動パッチ（自動パッチが失敗した場合）
+
+ライブラリのバージョンアップ等でコードが変わり、自動パッチが失敗する場合があります。ビルドログに `[WARN]` が表示された場合は、以下の手順で手動パッチを適用してください。
+
+### パッチが必要な理由
+
+ArduinoWebsocketsライブラリは、CA証明書が指定されていない場合でもSSL検証を試み、接続に失敗します。`setInsecure()`メソッドを追加することで、証明書検証をスキップできるようになります。
+
+### 1. ファイル1: websockets_client.cpp
 
 **ファイルパス**: `.pio/libdeps/m5stack-atoms3/ArduinoWebsockets/src/websockets_client.cpp`
 
@@ -31,7 +45,7 @@ pio run
     }
 ```
 
-### 3. ファイル2: esp32_tcp.hpp
+### 2. ファイル2: esp32_tcp.hpp
 
 **ファイルパス**: `.pio/libdeps/m5stack-atoms3/ArduinoWebsockets/src/tiny_websockets/network/esp32/esp32_tcp.hpp`
 
@@ -60,8 +74,6 @@ public:
 
 ## 注意事項
 
-- **パッチ適用タイミング**: 初回ビルド後、`.pio/libdeps/`ディレクトリにライブラリがダウンロードされてから適用
-- **再適用が必要な場合**: `pio pkg update`実行後、または`.pio`ディレクトリ削除後
 - **セキュリティ**: `setInsecure()`は証明書検証をスキップします。本番環境では適切なCA証明書の設定を検討してください
 
 ## 参考
